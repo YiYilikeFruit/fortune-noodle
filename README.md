@@ -1,6 +1,6 @@
 # 幸运饭桶 · 弹珠机
 
-> **V0.1.4.0** · 版本号唯一来源：[`config/version.json`](config/version.json)
+> **V0.1.5.0** · 版本号唯一来源：[`config/version.json`](config/version.json)
 
 一台拟物弹珠机，帮你决定今天吃什么。
 
@@ -98,7 +98,7 @@ fortune-noodle/
 ├── config/
 │   ├── candidates.json     # 8 项品类（顺序即格序）
 │   ├── rules.json          # 3 颗弹珠 + 物理参数（rules-v3）
-│   └── version.json        # 版本号单一来源（V0.1.4.0）
+│   └── version.json        # 版本号单一来源（V0.1.5.0）
 ├── assets/cats/            # 猫咪透明底位图（cat-white / cat-cow / cat-sleep / paw-white / paw-cow）
 ├── .temp/                  # 无头验证资产（gitignore）
 ├── AGENTS.md               # 项目说明（AI 工作约定）

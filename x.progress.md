@@ -1,7 +1,7 @@
 # 开发进度追踪（x.progress.md）
 
 > 依据：`z.plan.md`（幸运饭桶方案报告，PL001- PL004）
-> 当前版本：V0.1.4.0（单一来源：`config/version.json`；AGENTS.md「版本号唯一来源」约定）
+> 当前版本：V0.1.5.0（单一来源：`config/version.json`；AGENTS.md「版本号唯一来源」约定）
 > 记录格式：状态 [⏳ 待开发, ✅ 已完成] / 优先级 [高, 中, 低]
 > 执行原则：每阶段完成后运行验证命令确认无回归，再进入下一阶段
 > 错误策略：不崩溃、不阻塞、有提示、能自愈——统一中文错误类型 / fail-fast 与明确回落并用 / 宽容解析（详见 AGENTS.md 错误策略主线）
@@ -284,3 +284,22 @@ node .temp/e2e_pl005.js           # PL005 浏览器端到端（需 http://localh
 - [x] PL005.4.a verify_pl005_assets.js：5 张资产存在/非空/WEBP 魔数 + index.html 引用齐全 + CSS 规则齐全 + run_all.py 加入——验证：run_all 全绿（2026-12-24 完成：verify_pl005_assets 7/7 通过；run_all 4 ok 0 failed）
 - [x] PL005.4.b 无头浏览器端到端冒烟：拖拽→落格→高亮/战绩→再弹→3 颗→点行/就吃这个→结果浮层→再来一局——验证：端到端断言 + 截图（2026-12-24 完成：e2e_pl005 18/18 通过（初始/单屏/拖拽爪/落格/再弹×2/3颗/点行浮层/去重/浮层覆盖/再来一局/单颗定音/零异常）；途中发现并修复 playPath 首帧 rAF 时间戳早于基准导致负索引崩溃 → 时间夹到 [0,1]）
 - [x] PL005.4.c 版本定版 V0.1.4.0 四处同步 + README 更新（猫咪/视觉）+ commit/push——验证：grep 四处一致 + git log（2026-12-24 完成）
+
+### PL006 弹珠机回归收尾与文档定版（依据 z.plan.md PL006 方案，2026-12-24 规划）
+
+> 目标：旧轮盘文档口径清理 + 最终全量回归 + 版本定版 V0.1.5.0 + 临时清理
+> 硬限制：不涉及产品逻辑（js/css/html/assets/config 零改动）
+
+#### PL006.1 文档口径清理（AGENTS.md + README.md）
+
+- [x] PL006.1.a AGENTS.md 项目简介与提交示例更新为弹珠机口径——验证：grep 旧轮盘词无残留（历史文档 z.plan/x.progress 除外）（2026-12-24 完成：标题/简介/示例改弹珠机玩法；README 同步一致）
+- [x] PL006.1.b README 最终核对（特性/猫咪/结构树/版本号）——验证：与代码一致（2026-12-24 完成：8 品类/3 颗弹珠/猫咪四位置/assets/cats 结构树/版本已同步）
+
+#### PL006.2 最终回归（.temp/ + 浏览器）
+
+- [x] PL006.2.a 最终全量回归：run_all + probe + e2e——验证：全绿记录（2026-12-24 完成：run_all 4 ok 0 failed（43 断言）；probe_pl004_ui 14/14；e2e_pl005 18/18）
+- [x] PL006.2.b 三档视口 320/375/430 单屏 + lint 复检——验证：无滚动无横溢；lint 仅拟物豁免（2026-12-24 完成：viewports 320×568/375×667/430×932 scrollH=innerH 无 overflowX；lint 仅 gradient/shadow 豁免项，无 tiny-text/emoji/edge-text）
+
+#### PL006.3 定版与提交
+
+- [x] PL006.3.a 版本定版 V0.1.5.0 四处同步 + 临时清理 + commit/push——验证：git log（2026-12-24 完成：version/README/x.progress/z.plan 四处一致；.temp 旧素材清理）
