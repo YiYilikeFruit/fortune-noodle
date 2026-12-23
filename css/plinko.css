@@ -1,0 +1,630 @@
+/* ============================================================
+   幸运饭桶 · 弹珠机 - 样式（PL004 基础拟物骨架；PL005 完整拟物 + 猫咪）
+   约定：颜色/尺寸/阴影集中在 :root CSS 变量；单屏布局：body 100dvh
+   防滚动、机台 flex 吸收剩余、战绩卡与操作行固定；拟物木框 + 毛毡
+   钉板 + 金属钉 + 8 格品类。性能红线：静态质感随意（渐变/阴影一次性）、
+   动效只动 transform/opacity、禁大面积 filter: blur / backdrop-filter。
+   ============================================================ */
+
+:root {
+  --bg: #1c1c1c;
+  --bg-deep: #100f0d;
+  --card: #2b2b2b;
+  --accent: #ffb300;
+  --accent-deep: #ff8f00;
+  --text: #f5efe6;
+  --muted: #b0a299;
+  --line: #3a3a3a;
+  --danger: #ff6b6b;
+  --felt: #1b5e20;
+  --felt-light: #2e7d32;
+  --gold: #ffd700;
+  --gold-deep: #b8860b;
+  --wood-1: #7d4c23;
+  --wood-2: #5a3717;
+  --wood-3: #3a230d;
+  --cream-1: #fff7ed;
+  --cream-2: #ffe8cc;
+  --font: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100dvh;
+  margin: 0;
+}
+
+html {
+  background: var(--bg-deep);
+}
+
+body {
+  display: flex;
+  justify-content: center;
+  background: var(--bg-deep);
+  color: var(--text);
+  font-family: var(--font);
+  overflow: hidden;
+}
+
+img {
+  display: block;
+}
+
+button {
+  font-family: inherit;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* ---------- 应用容器（单屏手机宽度：480 上限居中） ---------- */
+
+.app {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 480px;
+  height: 100dvh;
+  padding: calc(10px + env(safe-area-inset-top))
+    calc(12px + env(safe-area-inset-right))
+    calc(14px + env(safe-area-inset-bottom))
+    calc(12px + env(safe-area-inset-left));
+  gap: 10px;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+/* ---------- 顶部栏：品牌 + 剩余弹珠 ---------- */
+
+.topbar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 2px 0;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.bowl-icon {
+  flex-shrink: 0;
+  vertical-align: -0.18em;
+}
+
+.balls-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: #151413;
+  border: 1px solid #2c2824;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.balls-text {
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.ball-dots {
+  display: flex;
+  gap: 4px;
+}
+
+.ball-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffe9a3, #ffc233 45%, #b8860b);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+
+.ball-dot.off {
+  background: #3a3a3a;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+/* ---------- 主区 ---------- */
+
+.main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* ---------- 弹珠机台（木框 + 滑槽 + 钉板 + 8 格） ---------- */
+
+.machine {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 9px;
+  border-radius: 22px;
+  background: linear-gradient(
+    145deg,
+    var(--wood-1) 0%,
+    var(--wood-2) 45%,
+    var(--wood-3) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.45),
+    0 6px 16px rgba(0, 0, 0, 0.5);
+}
+
+.machine::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 22px;
+  pointer-events: none;
+  background: linear-gradient(
+    118deg,
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(255, 255, 255, 0.03) 24%,
+    transparent 38%
+  );
+}
+
+/* 滑槽：横向凹槽 + 可拖拽金属珠 */
+.slot {
+  position: relative;
+  flex-shrink: 0;
+  height: 30px;
+  margin: 0 8px;
+  border-radius: 999px;
+  background: linear-gradient(#0b0b0b, #24201a 70%, #2d2820);
+  box-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.9),
+    0 1px 0 rgba(255, 255, 255, 0.12);
+  touch-action: none;
+  cursor: grab;
+}
+
+.slot:active {
+  cursor: grabbing;
+}
+
+.slot-ball {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(
+    circle at 32% 30%,
+    #ffffff,
+    #e6e6e6 40%,
+    #8b8b8b 100%
+  );
+  box-shadow:
+    0 2px 5px rgba(0, 0, 0, 0.6),
+    inset 0 -2px 3px rgba(0, 0, 0, 0.35);
+  cursor: grab;
+  touch-action: none;
+}
+
+.slot-ball:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* 钉板：深绿毛毡 + 玻璃反光 + 35 颗金属钉 */
+.board {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  background: radial-gradient(
+    ellipse at 50% -12%,
+    #26663b 0%,
+    #14401f 48%,
+    #0b2412 100%
+  );
+  box-shadow:
+    inset 0 10px 24px rgba(0, 0, 0, 0.6),
+    inset 0 -4px 10px rgba(0, 0, 0, 0.4);
+}
+
+.pegs {
+  position: absolute;
+  inset: 0;
+}
+
+.peg {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  margin: -3.5px 0 0 -3.5px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 35% 30%,
+    #ffffff,
+    #cfd5cf 55%,
+    #6f7770 100%
+  );
+  box-shadow: 0 1.5px 2px rgba(0, 0, 0, 0.55);
+}
+
+.glass {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background: linear-gradient(
+    108deg,
+    rgba(255, 255, 255, 0.18) 0%,
+    rgba(255, 255, 255, 0.02) 27%,
+    transparent 36%
+  );
+}
+
+/* 飞行弹珠（轨迹回放，只动 transform） */
+.fly-ball {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 32% 30%,
+    #ffffff,
+    #e6e6e6 40%,
+    #8b8b8b 100%
+  );
+  box-shadow:
+    0 2px 5px rgba(0, 0, 0, 0.6),
+    inset 0 -2px 3px rgba(0, 0, 0, 0.35);
+  will-change: transform;
+}
+
+/* 底部 8 格品类 */
+.bins {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 3px;
+}
+
+.bin {
+  height: 44px;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.3px;
+  color: #e8dcc0;
+  background: linear-gradient(180deg, #322b20, #1d1812);
+  border: 1px solid #4d3a1e;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.55);
+  white-space: nowrap;
+}
+
+.bin.hit {
+  color: #3a2407;
+  background: linear-gradient(180deg, #ffe082, #ffb300 55%, #ff8f00);
+  border-color: #ffe08a;
+  box-shadow:
+    0 0 14px rgba(255, 190, 40, 0.85),
+    inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  animation: bin-hit 0.3s ease-out;
+}
+
+@keyframes bin-hit {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* ---------- 战绩卡 ---------- */
+
+.record {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  background: var(--card);
+  border-radius: 12px;
+  padding: 9px 12px 10px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.record-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--muted);
+  letter-spacing: 0.3px;
+  margin-bottom: 2px;
+}
+
+.record-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #e8dcc0;
+}
+
+.record-status {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.record-empty {
+  padding: 8px 0 6px;
+  text-align: center;
+}
+
+.record-empty-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.record-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.record-row {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 5px 4px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.record-row .row-dot {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.record-row.selected {
+  color: #ffd24d;
+  font-weight: 700;
+  background: rgba(255, 179, 0, 0.08);
+}
+
+.record-hint {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+  min-height: 0;
+}
+
+.record-hint:empty {
+  display: none;
+}
+
+.seed-line {
+  margin: 2px 0 0;
+  font-size: 11px;
+  color: var(--muted);
+  word-break: break-all;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 操作按钮 ---------- */
+
+.ops {
+  flex-shrink: 0;
+  display: flex;
+  gap: 8px;
+}
+
+.btn {
+  flex: 1;
+  min-height: 46px;
+  padding: 11px 0;
+  border: none;
+  border-radius: 11px;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  cursor: pointer;
+}
+
+.btn.primary {
+  background: linear-gradient(180deg, var(--accent), var(--accent-deep));
+  color: #2a1a00;
+  box-shadow:
+    0 3px 10px rgba(255, 150, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.btn.ghost {
+  background: #3a3a3a;
+  color: #ccc;
+  font-weight: 700;
+}
+
+.btn:not(:disabled):active {
+  transform: scale(0.96);
+}
+
+button:disabled {
+  opacity: 0.42;
+  pointer-events: none;
+}
+
+/* ---------- 结果浮层（全屏遮罩 + 居中奶油卡） ---------- */
+
+.result-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.64);
+}
+
+.result-box {
+  position: relative;
+  width: 100%;
+  max-width: 280px;
+  padding: 22px 14px 18px;
+  border-radius: 18px;
+  border: 2px solid var(--accent-deep);
+  background: linear-gradient(160deg, var(--cream-1), var(--cream-2));
+  color: #4a2c00;
+  text-align: center;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+}
+
+.rb-small {
+  margin: 0;
+  font-size: 11px;
+  color: #a07a3c;
+  letter-spacing: 0.5px;
+}
+
+.rb-title {
+  margin: 6px 0 8px;
+  font-size: 23px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  color: #4a2c00;
+}
+
+.rb-list {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #8a6a4a;
+}
+
+.rb-btn {
+  display: inline-block;
+  margin-top: 13px;
+  padding: 9px 28px;
+  border: none;
+  border-radius: 999px;
+  background: var(--accent-deep);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  cursor: pointer;
+  box-shadow: 0 4px 10px rgba(255, 143, 0, 0.35);
+}
+
+.rb-btn:active {
+  transform: scale(0.96);
+}
+
+/* ---------- 状态提示（错误/提示，空则隐藏） ---------- */
+
+.status-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 86px;
+  z-index: 20;
+  max-width: 90%;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.86);
+  color: var(--danger);
+  font-size: 12px;
+  text-align: center;
+  transform: translateX(-50%);
+}
+
+.status-bar:empty {
+  display: none;
+}
+
+/* ---------- 断点微调（手机宽度） ---------- */
+
+@media (max-width: 360px) {
+  .brand {
+    font-size: 15px;
+  }
+
+  .bin {
+    font-size: 9px;
+    height: 42px;
+  }
+
+  .machine {
+    padding: 8px 7px;
+  }
+
+  .record {
+    padding: 8px 10px 9px;
+  }
+
+  .btn {
+    min-height: 44px;
+    padding: 9px 0;
+    font-size: 13px;
+  }
+}
+
+@media (min-width: 430px) {
+  .brand {
+    font-size: 19px;
+  }
+
+  .bin {
+    font-size: 11px;
+  }
+}

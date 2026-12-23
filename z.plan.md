@@ -5,7 +5,7 @@
 > 平台：小红书 App WebView 沙箱（Chromium ≥ 93），纯 HTML5 单页应用（HTML + CSS + JS），无后端、无构建
 > 技术约束：见 AGENTS.md 运行与验证（可用 CSS3 动画/过渡、Canvas 2D、SVG、fetch/localStorage、触摸/手势；禁用 WebGL/WASM/Workers/eval/new Function/document.write/内联事件/外链 JS）
 > 参考基准：AGENTS.md 结构（通用工具 → 配置 → 业务核心{旋转/下注/收敛/候选集管理} → 界面 → 静态数据）与代码规范；错误策略主线（不崩溃/不阻塞/有提示/能自愈）
-> 实施状态：✅ **PL001 完整 MVP 已实施（V0.1.0.0，2026-08-26）+ PL002 赌场轮盘式玩法重构已实施（V0.1.1.0，2026-08-27：珠子式转盘 + 赌桌下注 + 拟物化 + 单屏自适应；无头回归 + 浏览器端到端全通）+ PL003 UI 可读性与布局治理已实施（V0.1.2.0，2026-11-07：盘面撤菜名 / 容器 480px / 状态行分层 / emoji 替换 / 落格反馈；taste-skill 复检非豁免 FAIL 清零）**
+> 实施状态：✅ **PL001 完整 MVP 已实施（V0.1.0.0，2026-08-26）+ PL002 赌场轮盘式玩法重构已实施（V0.1.1.0，2026-08-27：珠子式转盘 + 赌桌下注 + 拟物化 + 单屏自适应；无头回归 + 浏览器端到端全通）+ PL003 UI 可读性与布局治理已实施（V0.1.2.0，2026-11-07：盘面撤菜名 / 容器 480px / 状态行分层 / emoji 替换 / 落格反馈；taste-skill 复检非豁免 FAIL 清零）+ PL004 弹珠机玩法核心重构已实施（V0.1.3.0，2026-12-24：8 品类 + 确定性弹珠物理 + 3 珠状态机 + 交互骨架；无头回归 3/3 + 探针 14/14）**
 
 ---
 
@@ -347,3 +347,62 @@ PL002 拟物化赌场轮盘 UI 完成后做一轮 UI 检测找优化点。检测
 - 版本：V0.1.2.0（对应 PL003 全部改动一次提交）
 - 涉及模块：css/wheel.css、js/ui.js、js/main.js、index.html、.gitignore（补 .taste-skill/）、README/z.plan/x.progress（定版同步）
 - 不涉及：js/random.js、js/candidates.js、js/rules.js、js/bet.js、js/weights.js、js/wheel.js、js/converge.js（核心逻辑零改动）、config/（配置零改动）
+
+## PL004. 弹珠机玩法核心重构（2026-12-24 定案）
+
+> 来源：用户反馈轮盘玩法"太无聊没意思、转盘没多大意思" → 方向调查（GitHub 同类项目同质化严重的红海 + 小红书小工具生态洞察）→ 用户拍板弹珠机简化版：8 格品类 + 3 颗弹珠 + 拖拽投点 + 战绩区；猫咪元素（纯白德文 + 奶牛德文）；效果以两屏预览图为准
+> 状态：✅ **已实施（2026-12-24：8 品类契约 + rules-v3 + 确定性物理核心（投点倾向/8 格覆盖/步数可控）+ 交互骨架（拖拽投点/轨迹回放/战绩区/结果浮层/4 个按钮态）；verify 3/3 36 断言 + probe_pl004_ui 14/14 + 无头浏览器 390 档实拍单屏正常）**
+> 目标版本：V0.1.3.0（已定版：version.json 单点 + README 徽章 + x.progress 版本行 + z.plan 状态行同步）
+
+### 背景
+
+PL002/PL003 的轮盘赌场结构（37 格号码 + 红黑下注 + 3 轮权重收敛）对"今天吃什么"来说参与感弱、规则抽象：用户只能看结果，无亲手操作。用户拍板改为**弹珠机（Plinko）**并做减法——去掉押注、赔率、筹码、多轮收敛、特殊格，只剩：弹珠物理 + 拖拽投点 + 3 颗弹珠额度 + 战绩区；8 个代表性品类格（不是 36 道具体菜名）。
+
+### 决策结论（2026-12-24 拍板）
+
+1. **玩法**：拟物弹珠机——顶部滑槽拖拽投点（左右拖动、松手投放），珠子在钉板弹跳后落入底部 8 格之一
+2. **8 格品类**：披萨 / 牛排 / 牛肉面 / 火锅 / 烧烤 / 寿司 / 汉堡 / 麻辣烫（固定顺序即格序；代码内维度声明 BIN_COUNT=8）
+3. **3 颗弹珠**：开局 3 颗额度；弹 1 颗满意「就吃这个」，否则继续弹（最多 3 颗）；3 颗弹完后战绩区点一行拍板
+4. **战绩区**：唯一记录区——每颗一行「第 N 颗 · 品类」；终局结果浮层（全屏遮罩 + 居中奶油卡）在 PL005 视觉落地
+5. **物理确定性**：同 seed + 弹珠序号 + 投点 → 唯一轨迹与落格（纯函数、固定步长、只用 + - * / sqrt，禁三角函数；跨设备一致、无头可测）
+6. **全部退役**：押注 / 赔率 / 筹码 / 多轮权重收敛 / 0 号神秘菜 / 轨迹抽屉（不再需要）；旧模块 bet.js、weights.js、wheel.js、converge.js 删除
+7. **猫咪元素**（PL005 视觉资产）：纯白德文 + 奶牛德文各一只，AI 生图透明底位图；四位置=机台顶看盘员（白左奶牛右）/ 结果卡底部双猫探头 / 空战绩区趴等 / 滑槽两端发球员爪；终局去重换岗（浮层出现时看盘员退场，画面只有结果卡上两只猫）
+
+### 设计要点与具体修改方案
+
+#### 数据与契约（config/ + js/candidates.js + js/rules.js）
+
+- `config/candidates.json`：8 项品类 `[{id, name}]`（顺序即格子顺序，删 number/weight/color）
+- `js/candidates.js`：必填键 id/name；必须恰好 BIN_COUNT（8）项；id 非空唯一；name 非空；删除 buildNumberMap
+- `config/rules.json`（rules-v3）：`{ balls: 3, physics: {...9 参数}, configVersion: "rules-v3" }`；删 rounds/budget/k/chipDenominations/payouts/zeroWeight/spin
+- `js/rules.js`：balls 正整数；physics 对象逐键数值校验 + 缺省回落 PHYSICS_DEFAULTS；输出规范化 `{ balls, physics, configVersion }`
+
+#### 弹珠物理核心（js/plinko.js，新增）
+
+- 常量：`BIN_COUNT = 8`、`PEG_ROWS = 7`、`DROP_MIN/DROP_MAX`、`PEG_TOP_Y/PEG_ROW_GAP_Y`、`PHYSICS_DEFAULTS`（gravity / restitution / wallRestitution / jitter / pegRadius / ballRadius / stepSeconds / maxSteps / binTopY）
+- `buildPegs()`：7 行三角钉（第 r 行 r+2 颗，共 35 颗），x=(j+1)/(n+1)、y 等距；导出供 UI 同源定位
+- `binIndexAt(x)`：floor(x×8) 夹 0..7；`clampDropX(x)` 夹 [DROP_MIN, DROP_MAX]
+- `simulateBall({ seed, index, dropX, physics })`：`createRNG(deriveSeed(seed, index))` 独立流；固定步长积分（semi-implicit Euler）+ 重力 + 圆-圆碰撞（钉）+ 左右墙反弹 + 弹性恢复 + 种子化 jitter 侧向扰动（只加减乘除）；到 binTopY 判落格 → `{ binIndex, steps, path }`
+- 调参目标：投点位置影响左右倾向、seed 决定同投点不同轨迹、8 格可达、单次模拟步数可控（~100-250 步 ≈ 1-2 秒动画）
+
+#### 交互骨架（index.html + js/ui.js + js/main.js + css/plinko.css）
+
+- `index.html` 重构：`.app` 容器 → 顶部栏（SVG 饭碗 + 「幸运饭桶 · 弹珠机」+ 右侧「剩 N 颗」+ 3 圆点）→ 机台（滑槽 + 钉板 + 8 格）→ 战绩卡（标题/状态/空态/行/提示/seed 小字）→ 操作行（就吃这个 / 再弹一颗）→ 结果浮层（全屏遮罩 + 奶油卡 + 再来一局）；删除赌桌/单号浮层/轨迹抽屉
+- `js/ui.js` 重写：渲染钉板/格子/余珠圆点/战绩行/浮层；滑槽拖拽（pointer events，滑槽 rect → dropX）；轨迹回放（rAF 按 path 插值 transform，只动 transform）；落格高亮；空态提示；不持业务状态
+- `js/main.js` 重写状态机：seed 来源链沿用（#seed= → localStorage → 随机）；`throwBall(dropX)` → simulateBall → 回放 → 追加战绩 → 余珠/按钮/状态刷新；就吃这个（选行确认）/ 再弹一颗（从当前投点快速投出）/ 3 颗后点行拍板 / 再来一局（新 seed 重置）；错误提示不崩溃
+- `css/plinko.css` 新（删 css/wheel.css）：单屏（100dvh 无滚动）、body max-width 480px 居中沿用、安全区、≥44px 点击区、木框/毛毡/金属钉/8 格/战绩卡/按钮/浮层基础拟物（完整拟物与猫咪资产在 PL005）
+
+#### 无头验证（.temp/）
+
+- `verify_candidates.js`：8 品类契约——合法集/缺键/重复 id/空白/数量不符/真实配置
+- `verify_rules.js`：balls 正整数、physics 逐键校验、缺省回落、真实配置 rules-v3
+- `verify_plinko.js`：35 钉布局（2..8 行）、binIndexAt/clampDropX、同输入确定性（深等）、异 seed/异投点差异、落格 0..7 范围、路径边界、步数上限、真实 rules 参数
+- `probe_pl004_ui.js`（DOM stub）：渲染结构（35 钉/8 格/圆点）、投珠流程、战绩行追加、就吃这个/再弹一颗/3 颗拍板/再来一局状态切换
+- `run_all.py` 重写枚举新 verify_*；删除 PL002/PL003 旧 verify 与旧探针（引用已退役模块）
+
+### 关联
+
+- 版本：V0.1.3.0
+- 涉及模块：config/candidates.json、config/rules.json、js/candidates.js、js/rules.js、js/plinko.js（新）、js/ui.js、js/main.js、index.html、css/plinko.css（新）、.temp/verify_*、.temp/probe_pl004_ui.js
+- 删除：js/bet.js、js/weights.js、js/wheel.js、js/converge.js、css/wheel.css、旧 verify/probe
+- 不涉及：js/random.js（沿用）

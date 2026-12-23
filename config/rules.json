@@ -1,24 +1,15 @@
 {
-  "rounds": 3,
-  "budget": 100,
-  "k": 0.5,
-  "initialWeights": {},
-  "chipDenominations": [5, 10, 20, 50],
-  "payouts": {
-    "red": 1,
-    "black": 1,
-    "low": 1,
-    "high": 1,
-    "single": 35
+  "balls": 3,
+  "physics": {
+    "gravity": 1.8,
+    "restitution": 0.42,
+    "wallRestitution": 0.35,
+    "jitter": 0.12,
+    "pegRadius": 0.012,
+    "ballRadius": 0.016,
+    "stepSeconds": 0.008333333333333333,
+    "maxSteps": 900,
+    "binTopY": 0.93
   },
-  "zeroWeight": 1,
-  "spin": {
-    "durationMs": 4200,
-    "extraTurns": 6,
-    "easing": "cubic-bezier(0.16, 1, 0.3, 1)",
-    "settleTimeoutMs": 150,
-    "ballDurationMs": 5200,
-    "ballExtraTurns": 8
-  },
-  "configVersion": "rules-v2"
+  "configVersion": "rules-v3"
 }

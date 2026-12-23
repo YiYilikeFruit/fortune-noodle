@@ -6,77 +6,116 @@
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
-    <title>幸运饭桶大转盘</title>
-    <link rel="stylesheet" href="css/wheel.css" />
+    <title>幸运饭桶 · 弹珠机</title>
+    <link rel="stylesheet" href="css/plinko.css" />
   </head>
   <body>
-    <header class="app-header">
-      <h1>
-        <svg
-          class="bowl-icon"
-          viewBox="0 0 24 24"
-          width="22"
-          height="22"
-          aria-hidden="true"
-          focusable="false"
-        >
-          <path
-            d="M3 11h18a9 9 0 0 1-4.6 7.9v1.1A1.5 1.5 0 0 1 14.9 21.5H9.1a1.5 1.5 0 0 1-1.5-1.5v-1.1A9 9 0 0 1 3 11Z"
-            fill="#ffb300"
-            stroke="#b8860b"
-            stroke-width="1"
-          />
-          <path
-            d="M8 8c0-2 1.5-2 1.5-4M12 8c0-2 1.5-2 1.5-4M16 8c0-2 1.5-2 1.5-4"
-            stroke="#ffd700"
-            stroke-width="1.4"
-            stroke-linecap="round"
-            fill="none"
-          />
-        </svg>
-        幸运饭桶大转盘
-      </h1>
-      <p class="subtitle">下注 · 转起来 · 今天就吃它</p>
-      <div id="round-progress" aria-label="轮次进度"></div>
-      <div class="header-meta">
-        <span id="status-bar" role="status"></span>
-      </div>
-    </header>
-
-    <main class="app-main">
-      <!-- 转盘区：盘面（37 格）+ 珠子（沿轨道滚动，无指针） -->
-      <section id="wheel-section" aria-label="转盘区">
-        <div id="wheel-wrap">
-          <div id="wheel-ball-wrap" aria-hidden="true">
-            <span id="wheel-ball"></span>
-          </div>
-          <div id="wheel-disc" aria-label="轮盘盘面"></div>
+    <div class="app" id="app">
+      <header class="topbar">
+        <h1 class="brand">
+          <svg
+            class="bowl-icon"
+            viewBox="0 0 24 24"
+            width="24"
+            height="24"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <path
+              d="M3 11h18a9 9 0 0 1-4.6 7.9v1.1A1.5 1.5 0 0 1 14.9 21.5H9.1a1.5 1.5 0 0 1-1.5-1.5v-1.1A9 9 0 0 1 3 11Z"
+              fill="#ffb300"
+              stroke="#b8860b"
+              stroke-width="1"
+            />
+            <path
+              d="M8 8c0-2 1.5-2 1.5-4M12 8c0-2 1.5-2 1.5-4M16 8c0-2 1.5-2 1.5-4"
+              stroke="#ffd700"
+              stroke-width="1.4"
+              stroke-linecap="round"
+              fill="none"
+            />
+          </svg>
+          <span>幸运饭桶 · 弹珠机</span>
+        </h1>
+        <div class="balls-left" id="balls-left" aria-live="polite">
+          <span class="balls-text" id="balls-text"></span>
+          <span class="ball-dots" id="ball-dots" aria-hidden="true"></span>
         </div>
-      </section>
+      </header>
 
-      <!-- 赌桌下注面板（红/黑/大/小 + 单号数字网格，JS 构建） -->
-      <section id="bet-panel" aria-label="赌桌下注面板"></section>
+      <main class="main">
+        <section class="machine" id="machine" aria-label="弹珠机">
+          <div
+            class="slot"
+            id="slot"
+            aria-label="滑槽：按住珠子左右拖动，松手投放"
+          >
+            <span
+              class="slot-ball"
+              id="slot-ball"
+              role="slider"
+              tabindex="0"
+              aria-label="弹珠投点"
+              aria-valuemin="6"
+              aria-valuemax="94"
+              aria-valuenow="50"
+            ></span>
+          </div>
+          <div class="board" id="board">
+            <div class="pegs" id="pegs" aria-hidden="true"></div>
+            <div class="glass" aria-hidden="true"></div>
+            <span class="fly-ball" id="fly-ball" hidden></span>
+          </div>
+          <div class="bins" id="bins" aria-label="今日品类"></div>
+        </section>
 
-      <!-- 收敛轨迹抽屉（默认收起；seed/rules 溯源元数据随抽屉展示） -->
-      <section id="trace-section" aria-label="收敛轨迹">
-        <button type="button" id="trace-toggle" aria-expanded="false">
-          收敛轨迹
-        </button>
-        <div id="seed-info" class="trace-seed"></div>
-        <ol id="trace-list" hidden></ol>
-      </section>
-    </main>
+        <section class="record" id="record" aria-label="战绩">
+          <div class="record-hd">
+            <span class="record-title" id="record-title">战绩</span>
+            <span class="record-status" id="record-status"></span>
+          </div>
+          <div class="record-empty" id="record-empty">
+            <p class="record-empty-hint" id="record-empty-hint">
+              拖住顶部珠子左右移动，松手投放
+            </p>
+          </div>
+          <div class="record-rows" id="record-rows"></div>
+          <p class="record-hint" id="record-hint"></p>
+          <p class="seed-line" id="seed-line"></p>
+        </section>
 
-    <!-- 结果卡浮层（覆盖式，默认隐藏） -->
-    <div id="result-card" hidden aria-label="结果卡"></div>
+        <div class="ops">
+          <button type="button" class="btn primary" id="btn-eat" disabled>
+            就吃这个
+          </button>
+          <button type="button" class="btn ghost" id="btn-again" disabled>
+            再弹一颗
+          </button>
+        </div>
+      </main>
 
-    <!-- 单号选择浮层（覆盖式，36 号大格 ≥44px 点击区） -->
-    <div id="single-picker" hidden aria-label="单号选择">
-      <div class="picker-box">
-        <p class="picker-title">选择一个号码（0 号独立，不可押）</p>
-        <div id="single-grid"></div>
-        <button type="button" id="single-cancel">取消</button>
+      <div
+        class="result-overlay"
+        id="result-card"
+        hidden
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="result-title"
+      >
+        <div class="result-box">
+          <p class="rb-small" id="result-small"></p>
+          <h2 class="rb-title" id="result-title"></h2>
+          <p class="rb-list" id="result-list"></p>
+          <button type="button" class="rb-btn" id="btn-replay">再来一局</button>
+        </div>
       </div>
+
+      <div
+        class="status-bar"
+        id="status-bar"
+        role="status"
+        aria-live="polite"
+      ></div>
     </div>
 
     <script type="module" src="js/main.js"></script>

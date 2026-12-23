@@ -1,34 +1,35 @@
 // ============================================================
-// 幸运饭桶大转盘 - 启动装配与对局状态机（唯一持业务状态的模块）
-// 设计要点：fetch 配置 → 双契约校验 → seed 三来源解析并记忆 →
-// createGame 逐轮交互（bets 下注 → 珠子/盘面双动画表现 → 轨迹记录）
-// → 末轮锁定浮层展示。错误入口统一中文提示不崩溃（降级不中断主线）。
-// PL002 赌场轮盘式：下注走 red/black/low/high/single，动画走
-// ballEndAngles（盘面转 + 珠子反向落格），0 号展示"天降神秘菜"。
+// 幸运饭桶 · 弹珠机 - 启动装配与对局状态机（唯一持业务状态的模块）
+// 设计要点：fetch 配置 → 双契约校验 → seed 三来源链 → 3 颗弹珠对局：
+// 拖拽投点 → simulateBall 确定性物理 → 轨迹回放 → 战绩追加 →
+// 「就吃这个 / 再弹一颗 / 3 颗点行拍板 / 再来一局」。错误统一中文
+// 提示不崩溃（降级不中断主线）；核心层（plinko/rules/candidates/random）
+// 纯函数零 DOM，本文件只做装配与状态流转。
+// 关联配置：config/candidates.json（8 品类）+ config/rules.json（balls/physics）
 // ============================================================
 
 import { loadCandidates } from "./candidates.js";
 import { validateRules } from "./rules.js";
-import { validateBets } from "./bet.js";
-import { createGame } from "./converge.js";
-import { ballEndAngles, colorOf, spinBall, spinTo } from "./wheel.js";
+import { simulateBall, clampDropX } from "./plinko.js";
 import {
   collectRefs,
-  renderWheel,
-  buildBetPanel,
-  buildSinglePicker,
-  showSinglePicker,
-  refreshBetPanel,
-  betsText,
-  appendTraceRow,
-  resetTrace,
-  setTraceOpen,
-  showResult,
+  bindSlotDrag,
+  bindRecordRows,
+  renderHeader,
+  renderMachine,
+  setSlotPosition,
+  setSlotVisible,
+  playPath,
+  hideFlyBall,
+  highlightBin,
+  clearBinHighlight,
+  renderRecord,
+  renderOps,
+  renderResult,
   hideResult,
+  showFatal,
   setStatus,
-  setSeedInfo,
-  highlightCell,
-  clearCellHighlight,
+  setSeedLine,
   resolveSeedSource,
   SEED_STORAGE_KEY,
 } from "./ui.js";
@@ -38,13 +39,12 @@ const state = {
   refs: null,
   candidates: [],
   rules: null,
-  game: null,
   seedInfo: { seed: "", source: "random" },
-  currentBets: [],
-  selectedTarget: { type: "red" },
-  discAngle: 0,
-  ballAngle: 0,
-  spinning: false,
+  results: [], // [{ ballIndex, binIndex, id, name }]
+  selectedIndex: -1, // 当前选中/默认最新的战绩行
+  phase: "idle", // idle | dropping | landed | done | result
+  dropX: 0.5, // 滑槽当前投点（归一化横坐标）
+  fatal: false, // 启动失败标志（重试走 reload）
 };
 
 // 拉取配置 JSON：非 2xx 抛中文错误（装配层 IO 唯一入口，核心层零 IO）
@@ -65,13 +65,165 @@ function persistSeed(seed) {
   }
 }
 
-// 致命错误展示：结果卡位置显示错误信息（配置坏/骨架缺时游戏无法成立）
+// 致命错误展示：结果浮层位置显示中文原因（配置坏/骨架缺时游戏无法成立）
 function fatal(message) {
-  showResult(state.refs, "启动失败", message, () => location.reload());
+  state.fatal = true;
+  state.phase = "result";
+  showFatal(state.refs, message);
   setStatus(state.refs, "请修复问题后点击重试");
 }
 
-// 启动装配：seed 链路 + 配置契约 + DOM 骨架 + 首局创建
+// 刷新全部 UI 快照（header/战绩/按钮/滑槽显隐），不含业务判断
+function refresh() {
+  const { refs, rules, results, phase } = state;
+  renderHeader(refs, { total: rules.balls, spent: results.length });
+  renderRecord(refs, {
+    results,
+    selectedIndex: state.selectedIndex,
+    phase,
+    ballsTotal: rules.balls,
+  });
+  renderOps(refs, {
+    phase,
+    resultsCount: results.length,
+    spent: results.length,
+    ballsTotal: rules.balls,
+  });
+  const showSlot =
+    phase !== "dropping" && phase !== "result" && results.length < rules.balls;
+  setSlotVisible(refs, showSlot);
+  if (showSlot) {
+    setSlotPosition(refs, state.dropX);
+  }
+}
+
+// 开新一局：清空战绩/高亮/浮层，复位投点与滑槽，刷新 UI
+function newGame() {
+  state.results = [];
+  state.selectedIndex = -1;
+  state.phase = "idle";
+  state.dropX = 0.5;
+  hideFlyBall(state.refs);
+  clearBinHighlight(state.refs);
+  hideResult(state.refs);
+  setStatus(state.refs, "");
+  setSeedLine(
+    state.refs,
+    state.seedInfo.seed,
+    state.seedInfo.source,
+    state.rules.configVersion,
+  );
+  refresh();
+}
+
+// 投一颗弹珠：确定性模拟 → 轨迹回放（异步）→ 追加战绩 → 判定后续状态
+// 输入：dropX 投点横坐标（夹紧）；异常：无（模拟/回放内部均兜底）
+async function throwBall(dropX) {
+  if (state.fatal || state.phase === "dropping" || state.phase === "result") {
+    return;
+  }
+  if (state.results.length >= state.rules.balls) {
+    return;
+  }
+  const index = state.results.length;
+  state.dropX = clampDropX(dropX);
+  const sim = simulateBall({
+    seed: state.seedInfo.seed,
+    index,
+    dropX: state.dropX,
+    physics: state.rules.physics,
+  });
+  state.phase = "dropping";
+  refresh();
+
+  // 按物理步长回放整条轨迹（每步 stepSeconds 秒）
+  await playPath(state.refs, sim.path, state.rules.physics.stepSeconds * 1000);
+  hideFlyBall(state.refs);
+
+  const cand = state.candidates[sim.binIndex];
+  state.results.push({
+    ballIndex: index,
+    binIndex: sim.binIndex,
+    id: cand.id,
+    name: cand.name,
+  });
+  state.selectedIndex = state.results.length - 1;
+  state.dropX = 0.5;
+  state.phase = state.results.length >= state.rules.balls ? "done" : "landed";
+  highlightBin(state.refs, sim.binIndex);
+  refresh();
+}
+
+// 「就吃这个」：确认当前选中（默认最新一颗）记录 → 弹结果浮层
+function onEat() {
+  if (state.fatal || state.phase === "dropping" || state.phase === "result") {
+    return;
+  }
+  if (state.results.length === 0) {
+    return;
+  }
+  const chosen =
+    state.selectedIndex >= 0 && state.selectedIndex < state.results.length
+      ? state.selectedIndex
+      : state.results.length - 1;
+  state.selectedIndex = chosen;
+  state.phase = "result";
+  refresh();
+  renderResult(state.refs, { results: state.results, chosenIndex: chosen });
+}
+
+// 「再弹一颗」：从当前投点快速投出下一颗（点数用尽/进行中忽略）
+function onAgain() {
+  if (state.fatal || state.phase === "dropping" || state.phase === "result") {
+    return;
+  }
+  if (state.results.length === 0) {
+    return;
+  }
+  if (state.results.length >= state.rules.balls) {
+    return;
+  }
+  throwBall(state.dropX);
+}
+
+// 点击战绩行：选中；3 颗弹完（done）时点行直接拍板出结果浮层
+function pickRow(index) {
+  if (state.fatal || state.phase === "dropping" || state.phase === "result") {
+    return;
+  }
+  if (!Number.isInteger(index) || index < 0 || index >= state.results.length) {
+    return;
+  }
+  state.selectedIndex = index;
+  if (state.phase === "done" || state.results.length >= state.rules.balls) {
+    state.phase = "result";
+    refresh();
+    renderResult(state.refs, { results: state.results, chosenIndex: index });
+    return;
+  }
+  refresh();
+}
+
+// 「再来一局」：致命错误时重试 reload；否则换全新随机 seed + 重置对局
+function onReplay() {
+  if (state.fatal) {
+    if (
+      typeof location !== "undefined" &&
+      typeof location.reload === "function"
+    ) {
+      location.reload();
+    }
+    return;
+  }
+  if (state.phase === "dropping") {
+    return;
+  }
+  state.seedInfo = resolveSeedSource(null, "", Math.random);
+  persistSeed(state.seedInfo.seed);
+  newGame();
+}
+
+// 启动装配：seed 链 → 配置加载 + 双契约 → 渲染机台 → 绑定交互 → 首局
 async function bootstrap() {
   state.refs = collectRefs();
 
@@ -104,255 +256,53 @@ async function bootstrap() {
     return;
   }
 
-  buildBetPanel(state.refs, state.candidates, state.rules, {
-    onTarget: (type, number) => {
-      state.selectedTarget = number ? { type, number } : { type };
-      refreshBet();
+  // 机台渲染（钉板 + 8 格品类）+ 滑槽拖拽 + 战绩行点击 + 按钮
+  renderMachine(state.refs, { candidates: state.candidates });
+  bindSlotDrag(state.refs, {
+    canThrow: () =>
+      !state.fatal &&
+      state.phase !== "dropping" &&
+      state.phase !== "result" &&
+      state.results.length < state.rules.balls,
+    onMove: (x) => {
+      state.dropX = x;
+      setSlotPosition(state.refs, x);
     },
-    onPickSingle: () => showSinglePicker(state.refs, true),
-    onChip: addChip,
-    onClear: clearBets,
-    onSpin: spinCurrentRound,
-  });
-
-  // 单号选择浮层：选号即设目标并关闭（事件只绑一次）
-  buildSinglePicker(state.refs, {
-    onSelect: (number) => {
-      state.selectedTarget = { type: "single", number };
-      refreshBet();
-      showSinglePicker(state.refs, false);
+    onDrop: (x) => {
+      state.dropX = x;
+      throwBall(x);
     },
-    onCancel: () => showSinglePicker(state.refs, false),
   });
-
-  // 轨迹抽屉开关（一次性绑定）
-  state.refs.traceToggle.addEventListener("click", () => {
-    const open = state.refs.traceList.hidden;
-    setTraceOpen(state.refs, open);
-  });
+  bindRecordRows(state.refs, pickRow);
+  state.refs.btnEat.addEventListener("click", onEat);
+  state.refs.btnAgain.addEventListener("click", onAgain);
+  state.refs.btnReplay.addEventListener("click", onReplay);
 
   newGame();
 }
 
-// 落格弹跳：珠子转回顶部后轻微弹起落下，增强落格手感
-// 行为：WAAPI 三步 keyframes（0 → -8px → 0）；无 Element.animate 时静默跳过
-function bounceBall() {
-  const el = state.refs.ball;
-  if (!el || typeof el.animate !== "function") {
-    return;
-  }
-  try {
-    el.animate(
-      [
-        { transform: "translateY(0)" },
-        { transform: "translateY(-8px)" },
-        { transform: "translateY(0)" },
-      ],
-      { duration: 320, easing: "ease-out" },
-    );
-  } catch {
-    // 动画环境异常不影响对局（降级不中断）
-  }
-}
-
-// 开新一局：重建状态机、复位盘面/珠子角度与面板（再来一局复用同一入口）
-function newGame() {
-  // 非首局的"再来一局"生成全新随机 seed 并更新记忆（拍板第 6 条链路）
-  if (state.game && state.game.isFinished) {
-    state.seedInfo = resolveSeedSource(null, "", Math.random);
-    persistSeed(state.seedInfo.seed);
-  }
-  state.game = createGame(state.candidates, state.seedInfo.seed, state.rules);
-  state.discAngle = 0;
-  state.ballAngle = 0;
-  state.currentBets = [];
-  state.selectedTarget = { type: "red" };
-  state.spinning = false;
-
-  resetTrace(state.refs);
-  setTraceOpen(state.refs, false);
-  hideResult(state.refs);
-  renderWheel(state.refs);
-  setSeedInfo(
-    state.refs,
-    state.seedInfo.seed,
-    state.seedInfo.source,
-    state.rules.configVersion,
-  );
-  setStatus(state.refs, "");
-  startRound();
-}
-
-// 进入新一轮：清空本轮注额、刷新进度与面板可用态
-function startRound() {
-  state.currentBets = [];
-  const idx = state.game.roundIndex;
-  const total = state.rules.rounds;
-  const label =
-    idx === total - 1
-      ? `第 ${idx + 1}/${total} 轮 · 最终轮（锁定最高权重）`
-      : `第 ${idx + 1}/${total} 轮`;
-  state.refs.progress.textContent = label;
-  refreshBet();
-  setStatus(state.refs, "先选下注目标，再点筹码");
-}
-
-// 加注：按当前选中目标追加一条 bet，预算校验失败仅在状态栏提示
-function addChip(denomination) {
-  if (state.spinning) {
-    return;
-  }
-  const next = [
-    ...state.currentBets,
-    {
-      type: state.selectedTarget.type,
-      amount: denomination,
-      ...(state.selectedTarget.number !== undefined
-        ? { number: state.selectedTarget.number }
-        : {}),
-    },
-  ];
-  try {
-    validateBets(next, state.rules.budget);
-  } catch (e) {
-    setStatus(state.refs, e.message);
-    return;
-  }
-  state.currentBets = next;
-  setStatus(state.refs, "");
-  refreshBet();
-}
-
-// 清空本轮下注
-function clearBets() {
-  if (state.spinning) {
-    return;
-  }
-  state.currentBets = [];
-  setStatus(state.refs, "");
-  refreshBet();
-}
-
-// 提交本轮并驱动转盘：盘面转到落点号码格、珠子反向滚动落格
-async function spinCurrentRound() {
-  if (state.spinning || state.game.isFinished) {
-    return;
-  }
-  let bets;
-  try {
-    bets = validateBets(state.currentBets, state.rules.budget);
-  } catch (e) {
-    setStatus(state.refs, e.message);
-    return;
-  }
-
-  state.spinning = true;
-  refreshBet();
-  setStatus(state.refs, "转动中…");
-  clearCellHighlight(state.refs);
-
-  const outcome = state.game.playRound(bets);
-
-  // 末轮：先 finalize 取锁定结果作为落点号码（落点=计算结果红线）
-  let stopIndex = outcome.stopIndex;
-  let finalData = null;
-  if (outcome.isFinal) {
-    finalData = state.game.finalize();
-    stopIndex = finalData.rounds[finalData.rounds.length - 1].stopIndex;
-  }
-
-  // 珠子/盘面双动画：盘面把落点号码格转到顶部珠子位，珠子反向绕圈落格
-  const ends = ballEndAngles(stopIndex);
-  const [newDisc, newBall] = await Promise.all([
-    spinTo(state.refs.disc, state.discAngle, ends.discAngle, state.rules.spin),
-    spinBall(
-      state.refs.ballWrap,
-      state.ballAngle,
-      ends.ballAngle,
-      state.rules.spin,
-    ),
-  ]);
-  state.discAngle = newDisc;
-  state.ballAngle = newBall;
-
-  // 落格表现：珠子到位后轻微弹跳 + 落点格金色脉冲高亮（PL003 反馈强化）
-  bounceBall();
-  highlightCell(state.refs, stopIndex);
-
-  // 轨迹行：非末轮报落点；末轮宣布锁定
-  const betText = betsText(bets) || "未押注";
-  if (!outcome.isFinal) {
-    const landed = describeLanding(outcome);
-    appendTraceRow(
-      state.refs,
-      `第 ${outcome.round} 轮 · 押 ${betText} · B=${outcome.totalBet} · ${landed}`,
-      false,
-    );
-    setStatus(state.refs, "");
-    state.spinning = false;
-    startRound();
-    return;
-  }
-
-  appendTraceRow(
-    state.refs,
-    `最终锁定「${nameOf(finalData.finalId)}」· seed=${finalData.meta.seed}`,
-    true,
-  );
-  showResult(
-    state.refs,
-    `今天就吃「${nameOf(finalData.finalId)}」！`,
-    `整局 seed=${finalData.meta.seed}${finalData.meta.configVersion ? ` · 规则 ${finalData.meta.configVersion}` : ""}（同 seed 同下注可完整复现）`,
-    () => newGame(),
-  );
-  setStatus(state.refs, "");
-  state.spinning = false;
-  refreshBet();
-}
-
-// 落点描述：号码 + 颜色 + 对应菜（0 号展示"天降神秘菜"）
-// 输入：outcome 本轮 playRound 结果；输出：可读落点文案
-function describeLanding(outcome) {
-  const number = outcome.stopIndex;
-  if (number === 0) {
-    const zeroName = nameOf(state.candidates[outcome.zeroPick]?.id);
-    return `天降神秘菜「${zeroName}」（号码 0）`;
-  }
-  const cand = state.candidates.find((c) => c.number === number);
-  const colorName = colorLabel(number);
-  return `停在 ${number}（${colorName}）「${cand?.name ?? number}」`;
-}
-
-// 号码颜色中文标签（展示用，颜色走 wheel.js colorOf 权威表）
-function colorLabel(number) {
-  return (
-    { red: "红", black: "黑", green: "绿" }[colorOf(number)] ?? colorOf(number)
-  );
-}
-
-// id → 名称的小工具（轨迹与结果文案用）
-function nameOf(id) {
-  return state.candidates.find((c) => c.id === id)?.name ?? id;
-}
-
-// 赌桌面板状态刷新（透传当前快照给渲染层）
-function refreshBet() {
-  const idx = state.game.roundIndex;
-  const total = state.rules.rounds;
-  const label =
-    idx >= total
-      ? "整局结束"
-      : idx === total - 1
-        ? `第 ${idx + 1}/${total} 轮 · 最终轮`
-        : `第 ${idx + 1}/${total} 轮`;
-  refreshBetPanel(
-    state.refs,
-    label,
-    state.currentBets,
-    state.rules.budget,
-    state.selectedTarget,
-    state.spinning,
-  );
-}
-
 bootstrap();
+
+// ===== js/main.js 模块说明 =====
+// 状态：{ refs, candidates, rules, seedInfo, results[], selectedIndex, phase,
+//   dropX, fatal }；phase: idle（待拖）/ dropping（回放中）/ landed（已落可继续）/
+//   done（3 颗弹完待点行）/ result（结果浮层）
+// 函数清单：
+// - loadJson(path)：fetch 配置（非 2xx 中文报错；装配层唯一 IO）
+// - persistSeed(seed)：localStorage 记忆（失败仅提示不中断）
+// - fatal(message)：启动失败 → 浮层展示 + 状态提示（重试 reload）
+// - refresh()：渲染快照联动（header/record/ops/滑槽显隐与位置）
+// - newGame()：清战绩/高亮/浮层，复位投点 0.5，写 seed 行，刷新
+// - throwBall(dropX)：确定性模拟（seed+index+dropX）→ 回放 → 追加战绩 → 状态推进
+//   （第 3 颗后 done；落格后 dropX 复位 0.5）
+// - onEat()：就吃这个（确认 selectedIndex/最新一颗 → result 浮层）
+// - onAgain()：再弹一颗（用当前投点再投；点数用尽/忙时忽略）
+// - pickRow(index)：点行选中；done 时点行直接拍板出结果
+// - onReplay()：再来一局（换随机 seed 并记忆；fatal 时 reload）
+// - bootstrap()：collectRefs → seed 链 → 双契约 → renderMachine → 绑定 → newGame
+// 设计理由：状态集中在本文件，ui.js 只画快照；物理/契约纯函数可 node 无头直测，
+//   本文件只负责"何时调用、结果如何流转"
+// 异常处理：seed/配置/骨架异常 → fatal 浮层中文原因（不崩溃）；存储不可用降级提示；
+//   忙/越界操作静默忽略（防连点）
+// 关联配置：config/candidates.json、config/rules.json（rules-v3）；ui.js 渲染 API；
+//   plinko.simulateBall 物理核心

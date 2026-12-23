@@ -1,7 +1,7 @@
 # 开发进度追踪（x.progress.md）
 
-> 依据：`z.plan.md`（幸运饭桶大转盘方案报告，PL001/PL002）
-> 当前版本：V0.1.2.0（单一来源：`config/version.json`；AGENTS.md「版本号唯一来源」约定）
+> 依据：`z.plan.md`（幸运饭桶方案报告，PL001- PL004）
+> 当前版本：V0.1.3.0（单一来源：`config/version.json`；AGENTS.md「版本号唯一来源」约定）
 > 记录格式：状态 [⏳ 待开发, ✅ 已完成] / 优先级 [高, 中, 低]
 > 执行原则：每阶段完成后运行验证命令确认无回归，再进入下一阶段
 > 错误策略：不崩溃、不阻塞、有提示、能自愈——统一中文错误类型 / fail-fast 与明确回落并用 / 宽容解析（详见 AGENTS.md 错误策略主线）
@@ -11,20 +11,12 @@
 ## 阶段验证命令速查（AGENTS.md 运行与验证）
 
 ```shell
-# 无头回归总入口（PL002：7 个 verify_* 全量）
-python3 .temp/run_all.py                 # 全量回归（布局/候选/规则/转盘/下注/权重/收敛）
-node .temp/verify_layout.js       # PL002.2 布局表：红18黑18绿1 / 标准值 / colorOf
-node .temp/verify_candidates.js   # PL002.1 候选集：number 契约 / buildNumberMap / 真实配置
-node .temp/verify_rules.js        # PL002.1 规则：payouts / zeroWeight / spin.ball
-node .temp/verify_wheel.js        # PL002.2 转盘：37 扇区角 / ballEndAngles
-node .temp/verify_bet.js          # PL002.3 下注：类型映射 / validateBets
-node .temp/verify_weights.js      # PL002.4 权重：升降权 / 0号隔离 / 保底
-node .temp/verify_converge.js     # PL002.5 收敛：bets 形态 / 0号路径 / 号码回填
-node .temp/probe_pl002_ui.js      # PL002.7 UI 层（DOM stub）：盘面/赌桌/浮层/抽屉
-node .temp/probe_pl003_ui.js      # PL003 UI 治理：撤菜名/容器/状态行/emoji/落格高亮（15 断言）
-node .temp/verify_pl003_accept.js # PL003 修复验收：原问题逐项反向验证（8 ACCEPT）
-node .agents/skills/taste-skill/scripts/inspect.mjs --app index.html --out .taste-skill/after   # PL003 复检（非豁免 FAIL 应为 0）
-node .agents/skills/taste-skill/scripts/lint.mjs --app index.html js css   # 源码扫描（gradient/shadow 为拟物豁免项）
+# 无头回归总入口（PL004：弹珠机核心 3 个 verify_* + 1 个 UI 探针）
+python3 .temp/run_all.py                 # 全量回归（品类/规则/弹珠物理）
+node .temp/verify_candidates.js   # PL004.1 品类契约：id/name / 恰好 8 项 / 真实配置
+node .temp/verify_rules.js        # PL004.1 规则契约：balls / physics / 缺省回落 / 真实配置
+node .temp/verify_plinko.js       # PL004.2 弹珠物理：35 钉 / 确定性 / 落格 / 投点行为
+node .temp/probe_pl004_ui.js      # PL004.3 UI 探针（DOM stub）：渲染 / 投珠流程 / 状态
 ```
 
 ---
@@ -222,3 +214,40 @@ node .agents/skills/taste-skill/scripts/lint.mjs --app index.html js css   # 源
 - [x] PL003.7.b run_all.py 全量回归——做法：核心零改动保底确认；验证：run_all.py 7/7 全绿 48 断言（2026-11-07 完成：7/7 全绿 48 断言，核心层零改动确认）
 - [x] PL003.7.c .gitignore 补 .taste-skill/（检测产物本地留档不入库）——做法：ignore 行追加；验证：git status 干净（2026-11-07 完成：.gitignore 补 .taste-skill/（按 .temp/.pi 本地工作流先例））
 - [x] PL003.7.d 版本定版 V0.1.2.0——做法：version.json + README 徽章 + x.progress 版本行 + z.plan 状态行四处同步，速查表补 inspect 复检命令；验证：grep 四处一致 + 四段式正则（2026-11-07 完成：version.json/README 徽章+结构树/x.progress 版本行/z.plan 状态行+结构树四处同步；V0.1.1.0 仅存 PL002 历史记录引用；速查表补 probe_pl003_ui/verify_pl003_accept/inspect/lint 四命令；四段式正则合规）
+
+### PL004 弹珠机玩法核心重构（依据 z.plan.md PL004 方案，2026-12-24 规划）
+
+> 目标：轮盘/赌场博弈退役，改为弹珠机（Plinko）——8 格品类 + 3 颗弹珠 + 拖拽投点 + 战绩区；确定性弹珠物理纯函数 + 无头验证；交互骨架可玩（完整拟物视觉与猫咪资产在 PL005）
+> 已拍板（2026-12-24）：8 格固定品类（披萨/牛排/牛肉面/火锅/烧烤/寿司/汉堡/麻辣烫，顺序即格序）/ 3 颗弹珠额度（弹 1 颗满意即「就吃这个」或继续弹到 3 颗后从战绩区点一行拍板）/ 拖拽投点（滑槽左右拖 + 松手）/ 无押注赔率筹码收敛特殊格 / 物理确定性可复现（seed + 弹珠序号 + 投点 → 唯一轨迹落格，只用加减乘除 sqrt）
+> 硬限制：禁 WebGL/WASM/Workers/eval/new Function/document.write/内联事件/外链 JS；核心纯函数零 DOM（node 直测）；物理禁三角函数；动效只动 transform/opacity；版本号归属 V0.1.3.0
+
+#### PL004.1 配置与契约（config/ + js/candidates.js + js/rules.js）
+
+- [x] PL004.1.a config/candidates.json → 8 项品类 `[{id,name}]`（披萨/牛排/牛肉面/火锅/烧烤/寿司/汉堡/麻辣烫，顺序即格序，删 number/weight/color）——验证：verify_candidates 真实配置读取 8 项（2026-12-24 完成：8 项 id/name 写入；真实配置顺序与格序断言通过）
+- [x] PL004.1.b js/candidates.js 契约改造：必填 id/name、恰好 BIN_COUNT（8）项、id 唯一非空、name 非空；删除 buildNumberMap——验证：verify_candidates 合法/缺键/重复/数量不符/空白/真实配置（2026-12-24 完成：verify_candidates 10/10 通过；数量不符报错点名 8）
+- [x] PL004.1.c config/rules.json → rules-v3（balls=3 + physics 9 参数 + configVersion）+ js/rules.js 契约改造（balls 正整数、physics 逐键校验 + 缺省回落 PHYSICS_DEFAULTS、规范化输出）——验证：verify_rules 各非法路拦截 + 真实配置（2026-12-24 完成：verify_rules 12/12；null physics 走缺必填键中文报错；值域逐键拦截）
+
+#### PL004.2 弹珠物理核心（js/plinko.js）
+
+- [x] PL004.2.a 常量与布局：BIN_COUNT=8、PEG_ROWS=7、DROP_MIN/MAX、buildPegs（7 行 2..8 颗 = 35 钉）、binIndexAt、clampDropX、PHYSICS_DEFAULTS——验证：verify_plinko 布局/换算断言（2026-12-24 完成：35 钉/行内对称/行距递增/换算夹紧全过）
+- [x] PL004.2.b simulateBall：固定步长积分 + 重力 + 圆-圆碰撞（钉）+ 墙反弹 + 弹性恢复 + 种子化 jitter（无三角函数）；返回 {binIndex, steps, path}；调参落点分布/投点倾向/步数——验证：verify_plinko 同输入逐点深等 + 异 seed/异投点差异 + 落格范围 + 8 格覆盖（2026-12-24 完成：调参 gravity 1.8 / restitution 0.42；8 格全可达；投点 0.1 平均落格 <2、0.9 >5；maxSteps 兜底合法；真实 rules 可复现）
+- [x] PL004.2.c 删除退役核心模块 js/bet.js js/weights.js js/wheel.js js/converge.js；js/random.js 沿用——验证：grep 无残留引用 + import 冒烟（2026-12-24 完成：旧模块与 css/wheel.css 已删；node 模块导入探针全通过）
+
+#### PL004.3 交互骨架（index.html + js/ui.js + js/main.js + css/plinko.css）
+
+- [x] PL004.3.a index.html 重构：顶部栏（SVG 碗 + 幸运饭桶 · 弹珠机 + 剩 N 颗圆点）/ 机台（滑槽/钉板/8 格）/ 战绩区 / 操作行 / 结果浮层；删除赌桌/单号浮层/轨迹抽屉——验证：probe_pl004_ui 结构断言（2026-12-24 完成：collectRefs 24 节点收集 + 缺节点点名报错；DOM 结构与预览图同构）
+- [x] PL004.3.b js/ui.js 重写：renderMachine（35 钉 + 8 格 + 余珠圆点）、滑槽拖拽（pointer → dropX）、轨迹回放（rAF transform）、落格高亮、战绩行、结果浮层、空态提示——验证：probe_pl004_ui 行为断言（2026-12-24 完成：pointer 拖拽换算/键盘 ←→+Enter/pointercancel 放弃/canThrow 拦截/高亮清除/战绩三态/结果浮层均过）
+- [x] PL004.3.c js/main.js 状态机重写：seed 来源链沿用；throwBall → simulateBall → 回放 → 战绩追加；就吃这个 / 再弹一颗 / 3 颗点行拍板 / 再来一局；错误提示不崩溃——验证：probe_pl004_ui 流程断言 + 浏览器冒烟（2026-12-24 完成：状态机 idle→dropping→landed→done→result 实现；致命错误 showFatal + 重试 reload；无头浏览器实拍加载正常）
+- [x] PL004.3.d css/plinko.css 新建（删 css/wheel.css）：单屏 100dvh、body 480px 居中、安全区、≥44px 点击区、机台/8 格/战绩/按钮/浮层基础拟物——验证：浏览器实测单屏无滚动（2026-12-24 完成：inspect 390 档实拍单屏（标题/滑槽珠/35 钉/8 格/战绩空态/双按钮）+ 桌面 480 居中）
+
+#### PL004.4 无头验证（.temp/）
+
+- [x] PL004.4.a verify_candidates.js / verify_rules.js 适配新契约（真实配置读取）——验证：node 直跑 0 失败（2026-12-24 完成：10 + 12 断言全过）
+- [x] PL004.4.b verify_plinko.js 新增 + run_all.py 枚举新 3 个 verify + 删除旧 verify/探针——验证：run_all.py 全绿 + 旧文件已删（2026-12-24 完成：run_all 3 ok 0 failed（36 断言）；旧 verify/probe 已删）
+- [x] PL004.4.c probe_pl004_ui.js（DOM stub）：机台 35 钉 + 8 格 + 圆点 + 投珠/战绩/浮层/再来一局流程——验证：node 直跑 0 失败（2026-12-24 完成：14/14 通过）
+
+#### PL004.5 文档与定版
+
+- [x] PL004.5.a z.plan PL004 章节 + x.progress 清单/速查表（本节）——验证：文档检查（2026-12-24 完成）
+- [x] PL004.5.b 版本定版 V0.1.3.0 四处同步（version.json / README 徽章 / x.progress 版本行 / z.plan 状态行）+ README 结构树/玩法简介更新 + AGENTS.md 核心逻辑描述同步——验证：grep 四处一致 + 四段式正则（2026-12-24 完成：四处一致；V0.1.2.0 仅历史记录引用）
+- [x] PL004.5.c commit 草稿 + git add/commit/push（V2 规范，一次提交）——验证：git log 一条新提交（2026-12-24 完成：见 git log）

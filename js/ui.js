@@ -1,12 +1,15 @@
 // ============================================================
-// 幸运饭桶大转盘 - 渲染层（DOM 构建与刷新，只读不改业务状态）
-// 设计要点：PL002 赌场轮盘式 UI——renderWheel 画固定 37 格盘面
-// （号码 + 菜名双环，颜色走 wheel.js LAYOUT），buildBetPanel 建赌桌
-// （红/黑/大/小 + 单号网格），结果卡为覆盖式浮层、轨迹为折叠抽屉；
-// 所有业务决策留在装配层（main.js），本模块只画快照。
+// 幸运饭桶 · 弹珠机 - 渲染层（DOM 构建 / 拖拽 / 回放，只读不改业务状态）
+// 设计要点：renderMachine 渲染同源钉板与 8 格品类；滑槽拖拽换算
+// dropX（pointer events）；playPath 只动 transform 回放物理轨迹；
+// 战绩区/余珠圆点/结果浮层纯快照刷新。所有业务决策留在装配层
+// （main.js），本模块只画快照；DOM 依赖集中本文件与 main.js，
+// 核心层（plinko/rules/candidates/random）保持无头可测。
+// 关联配置：品类来自 candidates；钉板 PEGS/落格 BIN_COUNT 来自 plinko.js；
+//   规则参数（balls/physics）由 main.js 传入，本模块不做业务判断。
 // ============================================================
 
-import { LAYOUT, SECTOR_COUNT, colorOf } from "./wheel.js";
+import { PEGS, BIN_COUNT, clampDropX } from "./plinko.js";
 
 // localStorage 记忆键（seed 链路第二优先级的存储位）
 export const SEED_STORAGE_KEY = "fortune-noodle:seed";
@@ -42,20 +45,30 @@ export function resolveSeedSource(urlHash, stored, randomFn = Math.random) {
 export function collectRefs() {
   const byId = (id) => document.getElementById(id);
   const refs = {
-    disc: byId("wheel-disc"),
-    ballWrap: byId("wheel-ball-wrap"),
-    ball: byId("wheel-ball"),
-    wheelWrap: byId("wheel-wrap"),
-    progress: byId("round-progress"),
-    betPanel: byId("bet-panel"),
+    app: byId("app"),
+    ballsText: byId("balls-text"),
+    ballDots: byId("ball-dots"),
+    machine: byId("machine"),
+    slot: byId("slot"),
+    slotBall: byId("slot-ball"),
+    board: byId("board"),
+    pegs: byId("pegs"),
+    flyBall: byId("fly-ball"),
+    bins: byId("bins"),
+    recordTitle: byId("record-title"),
+    recordStatus: byId("record-status"),
+    recordEmpty: byId("record-empty"),
+    recordRows: byId("record-rows"),
+    recordHint: byId("record-hint"),
+    seedLine: byId("seed-line"),
+    btnEat: byId("btn-eat"),
+    btnAgain: byId("btn-again"),
     resultCard: byId("result-card"),
-    singlePicker: byId("single-picker"),
-    singleGrid: byId("single-grid"),
-    singleCancel: byId("single-cancel"),
-    traceList: byId("trace-list"),
-    traceToggle: byId("trace-toggle"),
-    status: byId("status-bar"),
-    seedInfo: byId("seed-info"),
+    resultSmall: byId("result-small"),
+    resultTitle: byId("result-title"),
+    resultList: byId("result-list"),
+    btnReplay: byId("btn-replay"),
+    statusBar: byId("status-bar"),
   };
   for (const [name, el] of Object.entries(refs)) {
     if (!el) {
@@ -65,323 +78,372 @@ export function collectRefs() {
   return refs;
 }
 
-// 绘制固定 37 格轮盘盘面（PL002：等分、颜色走 LAYOUT，不随权重变化；
-// PL003：撤菜名只留号码——内缘每标签仅 ~10px 菜名不可读，菜名展示
-// 职责移交结果浮层与轨迹抽屉）
-// 输入：refs.disc 盘面元素（candidates 参数已随撤菜名移除）
-// 行为：conic-gradient 37 等分红黑绿；每格一个号码标签（径向排布，
-//   dataset.number 供落格高亮定位）；conic 默认 0deg 即正上方——与
-//   cell 标签的 rotate 参考系（0=顶部、顺时针）同系，禁止 from 偏移
-//   （PL003 教训：原 from -90deg 把色带转 90°，色带与标签错位、
-//   珠子落点下色带颜色与 colorOf 不符）
-export function renderWheel(refs) {
-  const angle = 360 / SECTOR_COUNT;
-  const stops = [];
-  for (let n = 0; n < SECTOR_COUNT; n++) {
-    const start = n * angle;
-    stops.push(`${LAYOUT[n]} ${start}deg ${start + angle}deg`);
+// 渲染机台：同源钉板 35 颗钉（PEGS 坐标→百分比定位）+ 8 个品类格
+// 输入：refs；pegs 钉坐标数组（缺省 PEGS）、candidates 规范化品类数组
+// 行为：清空重建（一次性，不随对局变化）；dataset 标记供高亮/选择定位
+export function renderMachine(refs, { pegs = PEGS, candidates } = {}) {
+  if (!Array.isArray(candidates) || candidates.length !== BIN_COUNT) {
+    throw new Error(
+      `renderMachine 需要 ${BIN_COUNT} 个品类，收到：${candidates?.length}`,
+    );
   }
-  refs.disc.style.background = `conic-gradient(${stops.join(", ")})`;
-
-  const old = refs.disc.querySelectorAll(".cell");
-  old.forEach((el) => el.remove());
-  for (let n = 0; n < SECTOR_COUNT; n++) {
-    const center = n * angle + angle / 2;
-    const span = document.createElement("span");
-    span.className = "cell";
-    span.dataset.number = String(n);
-    // translate(-50%,-50%) 先把 cell 中心锚到 disc 中心——left/top:50% 定位的是
-    // 左上角，缺此步旋转圆心会偏右下导致外圈号码贴盘缘被裁（PL003 实测教训）
-    span.style.transform = `translate(-50%, -50%) rotate(${center}deg) translateY(calc(-1 * var(--label-radius))) rotate(${-center}deg)`;
-    const num = document.createElement("span");
-    num.className = "cell-num";
-    num.textContent = String(n);
-    span.append(num);
-    refs.disc.appendChild(span);
+  refs.pegs.innerHTML = "";
+  for (const peg of pegs) {
+    const el = document.createElement("i");
+    el.className = "peg";
+    el.dataset.row = String(peg.row);
+    el.style.left = `${(peg.x * 100).toFixed(3)}%`;
+    el.style.top = `${(peg.y * 100).toFixed(3)}%`;
+    refs.pegs.appendChild(el);
   }
+  refs.bins.innerHTML = "";
+  candidates.forEach((cand, index) => {
+    const bin = document.createElement("div");
+    bin.className = "bin";
+    bin.dataset.index = String(index);
+    bin.textContent = cand.name;
+    refs.bins.appendChild(bin);
+  });
 }
 
-// 落格高亮：落点号码格加 .hit（金色脉冲样式，见 css .cell.hit）
-// 输入：refs.disc；number 落点号码（0-36）
-// 行为：仅落点格带 hit，其余格清除——转动前旧高亮一并被清
-export function highlightCell(refs, number) {
-  for (const cell of refs.disc.querySelectorAll(".cell")) {
-    cell.classList.toggle("hit", cell.dataset.number === String(number));
+// 渲染顶部剩余弹珠：文字（剩 N 颗 / N 颗已弹完）+ 圆点（金=未用、暗=已用）
+// 输入：refs；total 总颗数；spent 已弹颗数
+export function renderHeader(refs, { total, spent }) {
+  const remaining = Math.max(0, total - spent);
+  refs.ballsText.textContent =
+    remaining > 0 ? `剩 ${remaining} 颗` : `${total} 颗已弹完`;
+  refs.ballDots.innerHTML = "";
+  for (let i = 0; i < total; i++) {
+    const dot = document.createElement("span");
+    dot.className = i < remaining ? "ball-dot" : "ball-dot off";
+    refs.ballDots.appendChild(dot);
   }
 }
 
-// 清除落格高亮（新一轮开转前调用）
-// 输入：refs.disc；行为：移除全部 .hit
-export function clearCellHighlight(refs) {
-  for (const cell of refs.disc.querySelectorAll(".cell")) {
-    cell.classList.remove("hit");
+// 更新滑槽珠子位置（拖拽/复位共用；同步 aria-valuenow 与 dataset 供键盘操作）
+// 输入：refs；dropX 归一化横坐标（内部 clampDropX 夹紧）
+export function setSlotPosition(refs, dropX) {
+  const x = clampDropX(dropX);
+  refs.slotBall.style.left = `${(x * 100).toFixed(2)}%`;
+  refs.slotBall.dataset.dropX = x.toFixed(4);
+  refs.slotBall.setAttribute("aria-valuenow", String(Math.round(x * 100)));
+}
+
+// 显隐滑槽珠子（投放中隐藏；剩余 0 颗永久隐藏）
+export function setSlotVisible(refs, visible) {
+  refs.slotBall.hidden = !visible;
+}
+
+// 指针横坐标 → 投点归一化横坐标（滑槽矩形换算 + clampDropX 夹紧）
+// 输入：clientX 指针横坐标；rect 滑槽 getBoundingClientRect 结果
+// 输出：0..1 投点；rect 非法回落 0.5
+export function calcDropX(clientX, rect) {
+  if (!rect || !Number.isFinite(rect.width) || rect.width <= 0) {
+    return 0.5;
+  }
+  return clampDropX((clientX - rect.left) / rect.width);
+}
+
+// 绑定滑槽拖拽投点（pointer events 一次绑定；键盘可达：←→ 微调、Enter/Space 投放）
+// 输入：refs；handlers = { onMove(dropX), onDrop(dropX), canThrow() }
+// 行为：按下开始拖（machine 加 .dragging 供发球员爪显隐），松手 onDrop；
+//   pointercancel 放弃；canThrow 返回 false 时不响应
+export function bindSlotDrag(refs, handlers = {}) {
+  let dragging = false;
+  const canThrow = () => (handlers.canThrow ? handlers.canThrow() : true);
+  const eventDropX = (ev) => {
+    const rect = refs.slot.getBoundingClientRect();
+    return calcDropX(ev.clientX, rect);
+  };
+  const start = (ev) => {
+    if (!canThrow()) {
+      return;
+    }
+    dragging = true;
+    refs.machine.classList.add("dragging");
+    if (handlers.onMove) {
+      handlers.onMove(eventDropX(ev));
+    }
+    if (typeof refs.slot.setPointerCapture === "function") {
+      try {
+        refs.slot.setPointerCapture(ev.pointerId);
+      } catch {
+        // 捕获失败不影响拖拽主线（降级不中断）
+      }
+    }
+    if (typeof ev.preventDefault === "function") {
+      ev.preventDefault();
+    }
+  };
+  const move = (ev) => {
+    if (!dragging) {
+      return;
+    }
+    if (handlers.onMove) {
+      handlers.onMove(eventDropX(ev));
+    }
+  };
+  const end = (ev) => {
+    if (!dragging) {
+      return;
+    }
+    dragging = false;
+    refs.machine.classList.remove("dragging");
+    if (ev.type === "pointercancel") {
+      return;
+    }
+    if (handlers.onDrop) {
+      handlers.onDrop(eventDropX(ev));
+    }
+  };
+  refs.slot.addEventListener("pointerdown", start);
+  refs.slot.addEventListener("pointermove", move);
+  refs.slot.addEventListener("pointerup", end);
+  refs.slot.addEventListener("pointercancel", end);
+
+  // 键盘可达：左右方向键微调投点、回车/空格投放
+  refs.slotBall.addEventListener("keydown", (ev) => {
+    if (!canThrow()) {
+      return;
+    }
+    const current = Number(refs.slotBall.dataset.dropX ?? "0.5");
+    if (ev.key === "ArrowLeft" || ev.key === "ArrowRight") {
+      const delta = ev.key === "ArrowRight" ? 0.05 : -0.05;
+      if (handlers.onMove) {
+        handlers.onMove(clampDropX(current + delta));
+      }
+      if (typeof ev.preventDefault === "function") {
+        ev.preventDefault();
+      }
+    } else if (ev.key === "Enter" || ev.key === " ") {
+      if (handlers.onDrop) {
+        handlers.onDrop(clampDropX(current));
+      }
+      if (typeof ev.preventDefault === "function") {
+        ev.preventDefault();
+      }
+    }
+  });
+}
+
+// 回放物理轨迹：按 path 逐帧把珠子 transform 平移到位（只动 transform）
+// 输入：refs；path 采样点数组 [[x,y],...]（归一化）；stepMs 每步时长（毫秒）
+// 输出：Promise（播放完成 resolve；无 rAF/无布局环境直接 resolve）
+// 行为：飞行球先显示；按时间比例索引 path 点；完成后保持末尾位置（调用方隐藏）
+export function playPath(refs, path, stepMs) {
+  if (!Array.isArray(path) || path.length < 2) {
+    return Promise.resolve();
+  }
+  refs.flyBall.hidden = false;
+  refs.flyBall.style.transform = "translate(0px, 0px)";
+  if (
+    typeof requestAnimationFrame !== "function" ||
+    typeof refs.board.getBoundingClientRect !== "function"
+  ) {
+    return Promise.resolve();
+  }
+  const rect = refs.board.getBoundingClientRect();
+  const width = rect.width || 1;
+  const height = rect.height || 1;
+  const size = refs.flyBall.offsetWidth || 15;
+  const total = (path.length - 1) * stepMs;
+  return new Promise((resolve) => {
+    const start =
+      typeof performance !== "undefined" ? performance.now() : Date.now();
+    const frame = (now) => {
+      const elapsed = now - start;
+      const t = total > 0 ? Math.min(1, elapsed / total) : 1;
+      const idx = Math.min(path.length - 1, Math.floor(t * (path.length - 1)));
+      const [x, y] = path[idx];
+      refs.flyBall.style.transform = `translate(${x * width - size / 2}px, ${y * height - size / 2}px)`;
+      if (t < 1) {
+        requestAnimationFrame(frame);
+      } else {
+        resolve();
+      }
+    };
+    requestAnimationFrame(frame);
+  });
+}
+
+// 隐藏飞行珠子（落格后调用）
+export function hideFlyBall(refs) {
+  refs.flyBall.hidden = true;
+}
+
+// 落格高亮：给落点格加 .hit（其余清除）
+// 输入：refs；binIndex 落格格号 0..7
+export function highlightBin(refs, binIndex) {
+  for (const bin of refs.bins.querySelectorAll(".bin")) {
+    bin.classList.toggle("hit", bin.dataset.index === String(binIndex));
   }
 }
 
-// 构建赌桌下注面板：下注目标区 + 面额筹码 + 下注摘要 + 操作（事件只绑一次）
-// 输入：refs.betPanel；candidates；rules 已校验规则（chipDenominations/payouts）；
-//   handlers = { onTarget(type, number), onChip(denomination), onClear(), onSpin() }
-// 行为：目标按钮（红/黑/大/小 + 1-36 单号网格）与面额按钮一次性创建，
-//   点击委托 handlers；后续状态（选中/余额/禁用）经 refreshBetPanel 刷新
-export function buildBetPanel(refs, candidates, rules, handlers) {
-  const panel = refs.betPanel;
-  panel.innerHTML = "";
-
-  // 标题行：轮次 + 预算剩余（refreshBetPanel 更新文案）
-  const title = document.createElement("div");
-  title.className = "panel-title";
-  panel.appendChild(title);
-
-  // 下注目标区：红/黑/大/小四格
-  const grid4 = document.createElement("div");
-  grid4.className = "target-4";
-  const groupDefs = [
-    { type: "red", label: "红", cls: "t-red" },
-    { type: "black", label: "黑", cls: "t-black" },
-    { type: "low", label: "小 1-18", cls: "t-even" },
-    { type: "high", label: "大 19-36", cls: "t-odd" },
-  ];
-  for (const g of groupDefs) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = `target-btn ${g.cls}`;
-    btn.dataset.type = g.type;
-    btn.addEventListener("click", () => handlers.onTarget(g.type, null));
-    btn.textContent = g.label;
-    grid4.appendChild(btn);
+// 清除落格高亮（新一局/开新投时）
+export function clearBinHighlight(refs) {
+  for (const bin of refs.bins.querySelectorAll(".bin")) {
+    bin.classList.remove("hit");
   }
-  panel.appendChild(grid4);
-
-  // 单号目标按钮：点击弹出号码选择浮层（36 号大格，≥44px 点击区）
-  const singleBtn = document.createElement("button");
-  singleBtn.type = "button";
-  singleBtn.className = "target-btn target-single";
-  singleBtn.dataset.type = "single";
-  singleBtn.addEventListener("click", () => handlers.onPickSingle());
-  singleBtn.textContent = "单号";
-  panel.appendChild(singleBtn);
-
-  // 下注摘要列表（refreshBetPanel 更新）
-  const betsList = document.createElement("div");
-  betsList.className = "bets-list";
-  panel.appendChild(betsList);
-
-  // 筹码面额按钮组
-  const chipArea = document.createElement("div");
-  chipArea.className = "chip-area";
-  for (const den of rules.chipDenominations) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "chip-btn";
-    btn.dataset.denom = String(den);
-    btn.addEventListener("click", () => handlers.onChip(den));
-    chipArea.appendChild(btn);
-  }
-  panel.appendChild(chipArea);
-
-  // 操作行：清空 + 旋转
-  const ops = document.createElement("div");
-  ops.className = "ops-area";
-  const clearBtn = document.createElement("button");
-  clearBtn.type = "button";
-  clearBtn.id = "btn-clear";
-  clearBtn.addEventListener("click", () => handlers.onClear());
-  const spinBtn = document.createElement("button");
-  spinBtn.type = "button";
-  spinBtn.id = "btn-spin";
-  spinBtn.addEventListener("click", () => handlers.onSpin());
-  ops.append(clearBtn, spinBtn);
-  panel.appendChild(ops);
 }
 
-// 下注描述摘要文案（红×10、单号7×5…）
-// 输入：bets 规范化下注数组；输出：可读字符串
-export function betsText(bets) {
-  return bets
-    .map((b) => {
-      const label =
-        b.type === "single" ? `单号${b.number}` : betTypeLabel(b.type);
-      return `${label}×${b.amount}`;
-    })
-    .join("、");
-}
-
-// 下注类型中文标签
-function betTypeLabel(type) {
-  return (
-    { red: "红", black: "黑", low: "小", high: "大", single: "单号" }[type] ??
-    type
-  );
-}
-
-// 刷新赌桌面板状态：标题/目标选中态/下注摘要/面额禁用/操作禁用
-// 输入：refs；roundLabel 轮次文案；bets 本轮下注；budgetTotal 总预算；
-//   selectedTarget {type, number?} 当前选中目标；spinning 是否转动中
-export function refreshBetPanel(
+// 渲染战绩区快照：标题/状态/空态/记录行（可点选）/提示
+// 输入：refs；{ results, selectedIndex, phase, ballsTotal }
+//   phase: "idle" | "dropping" | "landed" | "done" | "result"
+// 行为：行按钮 dataset.index 供事件委托；selectedIndex 高亮当前选中行
+export function renderRecord(
   refs,
-  roundLabel,
-  bets,
-  budgetTotal,
-  selectedTarget,
-  spinning,
+  { results = [], selectedIndex = -1, phase = "idle", ballsTotal = 3 } = {},
 ) {
-  const placed = bets.reduce((s, b) => s + b.amount, 0);
-  const left = budgetTotal - placed;
-  refs.betPanel.querySelector(".panel-title").textContent =
-    `${roundLabel} · 预算剩余 ${left}`;
+  const count = results.length;
+  const done = phase === "done" || phase === "result" || count >= ballsTotal;
+  refs.recordTitle.textContent = done ? `战绩 · ${count} 颗弹完` : "战绩";
 
-  // 目标选中态：当前选中目标高亮（单号按钮在单号目标选中时高亮）
-  for (const btn of refs.betPanel.querySelectorAll(".target-btn")) {
-    const isSingleBtn = btn.dataset.type === "single";
-    const selected = isSingleBtn
-      ? selectedTarget.type === "single"
-      : btn.dataset.type === selectedTarget.type;
-    btn.classList.toggle("selected", selected);
+  let status = "";
+  if (phase === "dropping") {
+    status = "弹跳中…";
+  } else if (done) {
+    status = count > 0 ? "点一行拍板" : "";
+  } else if (count > 0) {
+    status = `第 ${count} 颗 · 已落格`;
   }
-  const singleBtn = refs.betPanel.querySelector(".target-single");
-  singleBtn.textContent =
-    selectedTarget.type === "single" ? `单号 ${selectedTarget.number}` : "单号";
+  refs.recordStatus.textContent = status;
 
-  // 下注摘要
-  const list = refs.betPanel.querySelector(".bets-list");
-  list.innerHTML = "";
-  if (bets.length === 0) {
-    list.textContent = "尚未下注：先选目标，再点筹码";
-  } else {
-    list.textContent = `已押：${betsText(bets)}`;
-  }
-
-  // 面额按钮：超余额 / 转动中禁用
-  for (const btn of refs.betPanel.querySelectorAll(".chip-btn")) {
-    const den = Number(btn.dataset.denom);
-    btn.textContent = `＋${den}`;
-    btn.disabled = spinning || den > left;
-  }
-  const clearBtn = refs.betPanel.querySelector("#btn-clear");
-  clearBtn.disabled = spinning || placed === 0;
-  clearBtn.textContent = "清空下注";
-  const spinBtn = refs.betPanel.querySelector("#btn-spin");
-  spinBtn.disabled = spinning;
-  spinBtn.textContent = spinning ? "转动中…" : "开转";
-}
-
-// 构建单号选择浮层：36 个号码大格（≥44px 点击区）+ 取消（事件只绑一次）
-// 输入：refs.singleGrid/singleCancel；handlers = { onSelect(number), onCancel() }
-export function buildSinglePicker(refs, handlers) {
-  const grid = refs.singleGrid;
-  grid.innerHTML = "";
-  for (let n = 1; n <= 36; n++) {
+  refs.recordEmpty.hidden = count > 0;
+  refs.recordRows.innerHTML = "";
+  results.forEach((r, i) => {
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = `num-btn num-single num-${colorOf(n)}`;
-    btn.dataset.number = String(n);
-    btn.addEventListener("click", () => handlers.onSelect(n));
-    btn.textContent = String(n);
-    grid.appendChild(btn);
+    btn.className = i === selectedIndex ? "record-row selected" : "record-row";
+    btn.dataset.index = String(i);
+    const dot = document.createElement("i");
+    dot.className = "row-dot";
+    const label = document.createElement("span");
+    label.textContent = `第 ${i + 1} 颗 · ${r.name}`;
+    btn.append(dot, label);
+    refs.recordRows.appendChild(btn);
+  });
+
+  let hint = "";
+  if (phase === "dropping") {
+    hint = "弹跳中…";
+  } else if (count > 0 && !done) {
+    hint = "落哪算哪；满意就吃这个，不满意再弹一颗";
   }
-  refs.singleCancel.addEventListener("click", () => handlers.onCancel());
+  refs.recordHint.textContent = hint;
 }
 
-// 显示/隐藏单号选择浮层
-// 输入：refs；visible 是否显示；行为：同步 hidden
-export function showSinglePicker(refs, visible) {
-  refs.singlePicker.hidden = !visible;
+// 渲染操作按钮可用态：忙（投放/结果）全禁；无战绩时全禁；3 颗用尽后禁「再弹一颗」
+// 输入：refs；{ phase, resultsCount, spent, ballsTotal }
+export function renderOps(
+  refs,
+  { phase = "idle", resultsCount = 0, spent = 0, ballsTotal = 3 } = {},
+) {
+  const busy = phase === "dropping" || phase === "result";
+  refs.btnEat.disabled = busy || resultsCount === 0;
+  refs.btnAgain.disabled = busy || resultsCount === 0 || spent >= ballsTotal;
 }
 
-// 追加一条收敛轨迹行（增量渲染，局内顺序追加）
-// 输入：refs.traceList；text 行文案；isFinal 是否末轮（高亮样式）
-export function appendTraceRow(refs, text, isFinal) {
-  const li = document.createElement("li");
-  li.className = isFinal ? "trace-row final" : "trace-row";
-  li.textContent = text;
-  refs.traceList.appendChild(li);
+// 绑定战绩行点击（事件委托一次绑定）
+// 输入：refs；handler(index) 行序号回调
+export function bindRecordRows(refs, handler) {
+  refs.recordRows.addEventListener("click", (ev) => {
+    const target =
+      ev.target && typeof ev.target.closest === "function"
+        ? ev.target.closest(".record-row")
+        : null;
+    if (!target) {
+      return;
+    }
+    const idx = Number(target.dataset.index);
+    if (Number.isInteger(idx)) {
+      handler(idx);
+    }
+  });
 }
 
-// 清空轨迹区（新一局重置）
-export function resetTrace(refs) {
-  refs.traceList.innerHTML = "";
+// 展示终局结果浮层：全屏遮罩 + 居中奶油卡 + 三颗回顾 + 再来一局
+// 输入：refs；{ results, chosenIndex }（chosenIndex 为拍板选的记录行）
+// 行为：app 加 .result-open（看盘员猫退场/探头猫出场由 CSS 驱动，去重换岗）
+export function renderResult(refs, { results, chosenIndex }) {
+  if (!Array.isArray(results) || results.length === 0) {
+    throw new Error("renderResult 需要至少一条战绩结果");
+  }
+  const count = results.length;
+  const chosen = results[chosenIndex] ?? results[count - 1];
+  refs.resultSmall.textContent =
+    count >= 3
+      ? "3 颗弹完 · 就吃这个"
+      : count === 2
+        ? "2 颗选定 · 就吃这个"
+        : "1 颗定音 · 就吃这个";
+  refs.resultTitle.textContent = `今晚吃「${chosen.name}」！`;
+  refs.resultList.textContent = results
+    .map((r, i) => `第 ${i + 1} 颗 ${r.name}`)
+    .join(" · ");
+  refs.resultCard.hidden = false;
+  refs.app.classList.add("result-open");
+  refs.btnReplay.textContent = "再来一局";
+  if (typeof refs.btnReplay.focus === "function") {
+    try {
+      refs.btnReplay.focus();
+    } catch {
+      // 焦点设置失败不影响展示（降级不中断）
+    }
+  }
 }
 
-// 切换轨迹抽屉开合
-// 输入：refs；expanded 是否展开；行为：同步 aria-expanded 与列表显隐
-export function setTraceOpen(refs, expanded) {
-  refs.traceList.hidden = !expanded;
-  refs.traceToggle.setAttribute("aria-expanded", String(expanded));
-  refs.traceToggle.textContent = expanded ? "收起轨迹" : "收敛轨迹";
-}
-
-// 展示结果卡浮层：最终结果 + seed 溯源 + 再来一局（覆盖式遮罩，CSS 定位）
-// 输入：refs.resultCard；heading 标题；detail 溯源文案；onReplay 回调
-export function showResult(refs, heading, detail, onReplay) {
-  const card = refs.resultCard;
-  card.innerHTML = "";
-  const box = document.createElement("div");
-  box.className = "result-box";
-  const h = document.createElement("h2");
-  h.textContent = heading;
-  const p = document.createElement("p");
-  p.className = "result-detail";
-  p.textContent = detail;
-  const again = document.createElement("button");
-  again.type = "button";
-  again.id = "btn-replay";
-  again.addEventListener("click", () => onReplay());
-  box.append(h, p, again);
-  card.appendChild(box);
-  card.hidden = false;
-}
-
-// 隐藏结果卡浮层（新一轮开始）
+// 隐藏结果浮层（再来一局/重开）
 export function hideResult(refs) {
   refs.resultCard.hidden = true;
-  refs.resultCard.innerHTML = "";
+  refs.app.classList.remove("result-open");
 }
 
-// 状态栏提示（错误策略主线：有提示不弹窗）
+// 展示启动失败信息（配置坏/骨架缺等致命错误；复用结果浮层容器）
+// 输入：refs；message 中文原因；行为：按钮文案改「重试」，由 main 决定重试行为
+export function showFatal(refs, message) {
+  refs.resultSmall.textContent = "启动失败";
+  refs.resultTitle.textContent = "出了点问题";
+  refs.resultList.textContent = message;
+  refs.btnReplay.textContent = "重试";
+  refs.resultCard.hidden = false;
+  refs.app.classList.add("result-open");
+}
+
+// 状态提示（错误策略主线：有提示不弹窗；空串隐藏）
 export function setStatus(refs, message) {
-  refs.status.textContent = message;
+  refs.statusBar.textContent = message;
 }
 
-// 更新 seed 溯源信息（header 内小字）
-export function setSeedInfo(refs, seed, source, configVersion) {
+// 更新 seed 溯源信息（战绩卡底部小字：seed + 来源 + 规则版本）
+// 输入：refs；seed 字符串；source "url"|"stored"|"random"；configVersion 可空
+export function setSeedLine(refs, seed, source, configVersion) {
   const sourceName =
     source === "url" ? "URL" : source === "stored" ? "本地记忆" : "随机生成";
-  refs.seedInfo.textContent = `seed: ${seed}（${sourceName}）${configVersion ? ` · 规则 ${configVersion}` : ""}`;
-}
-
-// 最小 HTML 转义：候选名来自配置文件，仍统一转义防意外标记破坏面板结构
-function escapeHtml(text) {
-  return String(text).replace(
-    /[&<>"']/g,
-    (ch) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        ch
-      ],
-  );
+  refs.seedLine.textContent = `seed: ${seed}（${sourceName}）${configVersion ? ` · 规则 ${configVersion}` : ""}`;
 }
 
 // ===== js/ui.js 模块说明 =====
+// 常量：SEED_STORAGE_KEY（本地 seed 记忆键）
 // 函数清单与逻辑：
-// - SEED_STORAGE_KEY/resolveSeedSource：seed 链路常量与三来源纯函数（沿用 PL001）
-// - collectRefs()：骨架节点收集与缺失守卫（新增 ballWrap/traceToggle 等 PL002 节点）
-// - renderWheel(refs)：固定 37 格盘面——conic-gradient 等分红黑绿
-//   （LAYOUT），每格仅号码标签（PL003 撤菜名，内缘空间不可容纳文字；
-//   dataset.number 供落格高亮定位）；conic 起点 -90deg 使格 0
-//   中心对齐顶部珠子位，与 ballEndAngles 口径一致；不随权重变化（固定轮盘）
-// - highlightCell(refs, number)/clearCellHighlight(refs)：落点格金色
-//   高亮（css .cell.hit 脉冲）与清除（PL003 落格反馈强化）
-// - buildBetPanel(...handlers)：赌桌一次性构建——红/黑/大/小四格 + 1-36 单号
-//   网格（颜色随号码）+ 面额筹码 + 下注摘要 + 清空/开转；事件委托一次性绑定
-// - betsText/betTypeLabel：下注摘要文案（红×10、单号7×5）
-// - refreshBetPanel(...)：标题余额/目标选中态高亮/下注摘要/面额超余额与转动中
-//   禁用/操作禁用——纯 DOM 快照刷新，不含业务判断
-// - appendTraceRow/resetTrace/setTraceOpen：轨迹追加/清空/抽屉开合
-// - showResult/hideResult：结果卡浮层展示隐藏（覆盖式遮罩）
-// - setStatus/setSeedInfo：状态栏与 header seed 溯源
-// 设计理由：渲染层零业务状态——main.js 传入什么画什么；DOM 依赖集中本文件
-//   与 main.js，核心层保持无头可测；37 格盘面固定使"转盘落点 = 计算结果"
-//   的表现与 ballEndAngles 换算严格同口径
-// 异常处理：collectRefs 缺节点中文报错；其余函数信任 refs 来源；渲染路径
-//   不抛业务异常，坏数据在核心层已被拦截
-// 关联配置：LAYOUT/SECTOR_COUNT/colorOf 来自 wheel.js（红黑布局权威声明）；
-//   rules.chipDenominations 驱动筹码按钮；CSS 变量集中在 css/wheel.css :root
+// - resolveSeedSource(urlHash, stored, randomFn)：seed 三来源解析（URL → 记忆 → 随机），
+//   编码异常回落原文（宽容解析），纯函数
+// - collectRefs()：骨架 24 个关键节点收集与缺失守卫（中文报错点名 #id）
+// - renderMachine(refs, {pegs, candidates})：35 颗钉（PEGS 同源坐标→百分比）+ 8 个品类格，
+//   一次性重建；品类数必须等于 BIN_COUNT（防契约脱节）
+// - renderHeader(refs, {total, spent})：剩 N 颗 / N 颗已弹完 + 金/暗圆点
+// - setSlotPosition / setSlotVisible：滑槽珠子位置（clampDropX）与显隐
+// - calcDropX(clientX, rect)：指针横坐标→投点（夹紧；rect 非法回落 0.5）
+// - bindSlotDrag(refs, handlers)：pointer 拖拽（.dragging 类供爪显隐）+ 键盘（←→/Enter/Space）
+// - playPath(refs, path, stepMs)：rAF 按轨迹点回放（只改 transform；无 rAF 直接 resolve）
+// - hideFlyBall / highlightBin / clearBinHighlight：落格显隐与金色高亮
+// - renderRecord(refs, {...})：战绩标题/状态/空态/行（selected 高亮）/提示快照
+// - renderOps(refs, {...})：按钮可用态（dropping/result 全禁；0 战绩全禁；珠子用尽禁再弹）
+// - bindRecordRows(refs, handler)：记录行事件委托（data-index）
+// - renderResult / hideResult / showFatal：结果浮层（.result-open 驱动猫咪换岗）、隐藏、致命错误
+// - setStatus / setSeedLine：状态提示与 seed 溯源小字
+// 设计理由：渲染层零业务状态——main 传快照、本文件只画；DOM 依赖集中此处，
+//   核心物理（plinko.js）与规则（rules.js）保持无头直测
+// 异常处理：collectRefs 缺节点/goods 数不符/空结果渲染 → 中文 fail-fast；
+//   其余路径容错降级（焦点/指针捕获失败静默）
+// 关联配置：PEGS/BIN_COUNT/clampDropX 来自 plinko.js；品类来自 candidates.js；
+//   rules（balls/physics）由 main.js 传入；CSS 变量集中在 css/plinko.css :root
