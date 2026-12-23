@@ -45,11 +45,35 @@
 
       <main class="main">
         <section class="machine" id="machine" aria-label="弹珠机">
+          <div class="frame-cats" aria-hidden="true">
+            <img
+              class="frame-cat cat-white"
+              src="assets/cats/cat-white.webp"
+              alt=""
+              width="96"
+              height="107"
+            />
+            <img
+              class="frame-cat cat-cow"
+              src="assets/cats/cat-cow.webp"
+              alt=""
+              width="96"
+              height="109"
+            />
+          </div>
           <div
             class="slot"
             id="slot"
             aria-label="滑槽：按住珠子左右拖动，松手投放"
           >
+            <img
+              class="slot-paw paw-left"
+              src="assets/cats/paw-white.webp"
+              alt=""
+              aria-hidden="true"
+              width="28"
+              height="27"
+            />
             <span
               class="slot-ball"
               id="slot-ball"
@@ -60,6 +84,14 @@
               aria-valuemax="94"
               aria-valuenow="50"
             ></span>
+            <img
+              class="slot-paw paw-right"
+              src="assets/cats/paw-cow.webp"
+              alt=""
+              aria-hidden="true"
+              width="28"
+              height="33"
+            />
           </div>
           <div class="board" id="board">
             <div class="pegs" id="pegs" aria-hidden="true"></div>
@@ -75,6 +107,14 @@
             <span class="record-status" id="record-status"></span>
           </div>
           <div class="record-empty" id="record-empty">
+            <img
+              class="cat-sleep"
+              src="assets/cats/cat-sleep.webp"
+              alt=""
+              aria-hidden="true"
+              width="120"
+              height="72"
+            />
             <p class="record-empty-hint" id="record-empty-hint">
               拖住顶部珠子左右移动，松手投放
             </p>
@@ -107,6 +147,22 @@
           <h2 class="rb-title" id="result-title"></h2>
           <p class="rb-list" id="result-list"></p>
           <button type="button" class="rb-btn" id="btn-replay">再来一局</button>
+          <div class="result-cats" aria-hidden="true">
+            <img
+              class="result-cat rc-white"
+              src="assets/cats/cat-white.webp"
+              alt=""
+              width="78"
+              height="87"
+            />
+            <img
+              class="result-cat rc-cow"
+              src="assets/cats/cat-cow.webp"
+              alt=""
+              width="78"
+              height="89"
+            />
+          </div>
         </div>
       </div>
 

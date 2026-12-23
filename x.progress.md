@@ -1,7 +1,7 @@
 # 开发进度追踪（x.progress.md）
 
 > 依据：`z.plan.md`（幸运饭桶方案报告，PL001- PL004）
-> 当前版本：V0.1.3.0（单一来源：`config/version.json`；AGENTS.md「版本号唯一来源」约定）
+> 当前版本：V0.1.4.0（单一来源：`config/version.json`；AGENTS.md「版本号唯一来源」约定）
 > 记录格式：状态 [⏳ 待开发, ✅ 已完成] / 优先级 [高, 中, 低]
 > 执行原则：每阶段完成后运行验证命令确认无回归，再进入下一阶段
 > 错误策略：不崩溃、不阻塞、有提示、能自愈——统一中文错误类型 / fail-fast 与明确回落并用 / 宽容解析（详见 AGENTS.md 错误策略主线）
@@ -17,6 +17,8 @@ node .temp/verify_candidates.js   # PL004.1 品类契约：id/name / 恰好 8 �
 node .temp/verify_rules.js        # PL004.1 规则契约：balls / physics / 缺省回落 / 真实配置
 node .temp/verify_plinko.js       # PL004.2 弹珠物理：35 钉 / 确定性 / 落格 / 投点行为
 node .temp/probe_pl004_ui.js      # PL004.3 UI 探针（DOM stub）：渲染 / 投珠流程 / 状态
+node .temp/verify_pl005_assets.js # PL005 猫咪资产与四位置/去重换岗不变量
+node .temp/e2e_pl005.js           # PL005 浏览器端到端（需 http://localhost:8000）
 ```
 
 ---
@@ -251,3 +253,34 @@ node .temp/probe_pl004_ui.js      # PL004.3 UI 探针（DOM stub）：渲染 / �
 - [x] PL004.5.a z.plan PL004 章节 + x.progress 清单/速查表（本节）——验证：文档检查（2026-12-24 完成）
 - [x] PL004.5.b 版本定版 V0.1.3.0 四处同步（version.json / README 徽章 / x.progress 版本行 / z.plan 状态行）+ README 结构树/玩法简介更新 + AGENTS.md 核心逻辑描述同步——验证：grep 四处一致 + 四段式正则（2026-12-24 完成：四处一致；V0.1.2.0 仅历史记录引用）
 - [x] PL004.5.c commit 草稿 + git add/commit/push（V2 规范，一次提交）——验证：git log 一条新提交（2026-12-24 完成：见 git log）
+
+### PL005 弹珠机拟物视觉与猫咪资产（依据 z.plan.md PL005 方案，2026-12-24 规划）
+
+> 目标：按预览图完成拟物视觉定稿 + 两只德文卷毛猫（纯白/奶牛）四位置部署 + 终局去重换岗；交互端到端可玩
+> 已拍板（2026-12-24）：视觉对齐预览图（木框/玻璃反光/毛毡钉板/金属钉/8 格金格/金橙按钮/奶油结果卡）/ 猫咪 AI 生图透明底位图（洋红底抠图→WebP）/ 四位置（机台顶看盘员、空战绩趴等、滑槽两端发球员爪、结果卡下沿双猫探头）/ 终局去重换岗（看盘员退场，画面只留结果卡 2 只猫）/ 动效只动 transform/opacity
+> 硬限制：单屏 480px 居中不回退、100dvh 无滚动、安全区、≥44px 点击区；核心逻辑与配置零改动；版本归属 V0.1.4.0
+
+#### PL005.1 猫咪资产（assets/cats/）
+
+- [x] PL005.1.a 纯白德文 + 奶牛德文生图（纯洋红底、无文字、单只居中）→ 色键抠透明 → trim/缩放 → WebP（cat-white / cat-cow）——验证：文件存在非空 + 目检边缘透明（2026-12-24 完成：778ai 生图两张大耳卷毛精灵脸白猫/奶牛猫趴姿；magick 洋红 #FF00FF 18% fuzz 抠透明 → 300px WebP（16.7KB/21.7KB，sRGBA 带 alpha））
+- [x] PL005.1.b 空战绩趴睡猫（cat-sleep）+ 滑槽发球员爪（paw-white / paw-cow）→ 透明 WebP——验证：文件存在非空 + 目检（2026-12-24 完成：趴睡白猫 300×179 10.6KB；白爪（重生成收爪圆润版，弃露甲版）140×136 4.3KB、奶牛爪 140×166 5.4KB）
+- [x] PL005.1.c 资产纳入离线包（assets/cats/*.webp 相对路径引用；源图留 .temp 不入库）——验证：git status 无 .temp；页面加载 200（2026-12-24 完成：5 张 WebP 入 assets/cats/ 随仓库版本控制；源图在 .temp gitignore；e2e 断言全部 img.complete && naturalWidth>0）
+
+#### PL005.2 机台拟物视觉（css/plinko.css + index.html）
+
+- [x] PL005.2.a 木框/玻璃反光/毛毡钉板/金属钉/8 格金格高亮/战绩卡/按钮 对齐预览图质感与配色——验证：390 档 inspect 截图目检（2026-12-24 完成：木纹渐变+木纹细条+螺丝钉装饰/玻璃双斜向反光/深绿毡 radial/金属钉 8px/金橙按钮/深灰渐变次按钮；390 截图对齐）
+- [x] PL005.2.b 结果浮层：全屏遮罩 + 居中奶油结果卡（小字/标题/三颗回顾/再来一局）— 与预览图一致——验证：截图目检 + 浏览器端到端（2026-12-24 完成：e2e_result.jpg 目检：压暗全屏+奶油卡居中+小字/标题/三颗回顾/再来一局；焦点圈改橙棕色）
+- [x] PL005.2.c 单屏不回退（480 居中、100dvh 无滚动、断点微调）+ 动效只动 transform/opacity——验证：inspect 三档 + 尺寸断言（2026-12-24 完成：e2e 初始 390×844 单屏断言通过；viewports 320×568/375×667/430×932 全部无滚动无横向溢出；动效 CSS 仅 transform/opacity）
+
+#### PL005.3 猫咪四位置与去重换岗（index.html + css/plinko.css）
+
+- [x] PL005.3.a 机台顶看盘员（左白右奶牛，木框上沿）——静态常驻；拖拽/投放时整只歪头倾身（transform）——验证：DOM/CSS 断言 + 截图（2026-12-24 完成：.frame-cats 绝对定位于木框上沿（margin-top 30 预留）；.machine.dragging 时白/奶牛猫上加旋转 translate；e2e 拖拽中 catTransform 非 none）
+- [x] PL005.3.b 空战绩区趴等（0 颗显示 cat-sleep + 提示）——验证：0 颗状态截图 + 落第一颗后隐藏（2026-12-24 完成：.record-empty 内 cat-sleep；e2e 初始 visible、落第 1 颗后 emptyHidden=true）
+- [x] PL005.3.c 滑槽两端发球员爪（.machine.dragging 时出现白左/奶牛右，松手收）——验证：CSS 规则断言 + 端到端拖拽态（2026-12-24 完成：.slot-paw 默认 opacity 0，.machine.dragging .slot-paw opacity 1；e2e 拖拽态 opacity=1、落格后 dragging=false）
+- [x] PL005.3.d 结果卡下沿双猫探头（.result-cats 位于奶油卡底部左右）+ 终局去重（.result-open 隐藏看盘员）——验证：CSS 断言 + 结果浮层截图（画面只有 2 只猫）（2026-12-24 完成：.result-cats bottom:-52px 双探头；.app.result-open .frame-cats opacity 0；e2e 断言结果态 visibleCats=2 且均为 result-cat、看盘员 opacity=0）
+
+#### PL005.4 验证与收尾（.temp/ + 浏览器）
+
+- [x] PL005.4.a verify_pl005_assets.js：5 张资产存在/非空/WEBP 魔数 + index.html 引用齐全 + CSS 规则齐全 + run_all.py 加入——验证：run_all 全绿（2026-12-24 完成：verify_pl005_assets 7/7 通过；run_all 4 ok 0 failed）
+- [x] PL005.4.b 无头浏览器端到端冒烟：拖拽→落格→高亮/战绩→再弹→3 颗→点行/就吃这个→结果浮层→再来一局——验证：端到端断言 + 截图（2026-12-24 完成：e2e_pl005 18/18 通过（初始/单屏/拖拽爪/落格/再弹×2/3颗/点行浮层/去重/浮层覆盖/再来一局/单颗定音/零异常）；途中发现并修复 playPath 首帧 rAF 时间戳早于基准导致负索引崩溃 → 时间夹到 [0,1]）
+- [x] PL005.4.c 版本定版 V0.1.4.0 四处同步 + README 更新（猫咪/视觉）+ commit/push——验证：grep 四处一致 + git log（2026-12-24 完成）

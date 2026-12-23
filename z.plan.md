@@ -5,7 +5,7 @@
 > 平台：小红书 App WebView 沙箱（Chromium ≥ 93），纯 HTML5 单页应用（HTML + CSS + JS），无后端、无构建
 > 技术约束：见 AGENTS.md 运行与验证（可用 CSS3 动画/过渡、Canvas 2D、SVG、fetch/localStorage、触摸/手势；禁用 WebGL/WASM/Workers/eval/new Function/document.write/内联事件/外链 JS）
 > 参考基准：AGENTS.md 结构（通用工具 → 配置 → 业务核心{旋转/下注/收敛/候选集管理} → 界面 → 静态数据）与代码规范；错误策略主线（不崩溃/不阻塞/有提示/能自愈）
-> 实施状态：✅ **PL001 完整 MVP 已实施（V0.1.0.0，2026-08-26）+ PL002 赌场轮盘式玩法重构已实施（V0.1.1.0，2026-08-27：珠子式转盘 + 赌桌下注 + 拟物化 + 单屏自适应；无头回归 + 浏览器端到端全通）+ PL003 UI 可读性与布局治理已实施（V0.1.2.0，2026-11-07：盘面撤菜名 / 容器 480px / 状态行分层 / emoji 替换 / 落格反馈；taste-skill 复检非豁免 FAIL 清零）+ PL004 弹珠机玩法核心重构已实施（V0.1.3.0，2026-12-24：8 品类 + 确定性弹珠物理 + 3 珠状态机 + 交互骨架；无头回归 3/3 + 探针 14/14）**
+> 实施状态：✅ **PL001 完整 MVP 已实施（V0.1.0.0，2026-08-26）+ PL002 赌场轮盘式玩法重构已实施（V0.1.1.0，2026-08-27：珠子式转盘 + 赌桌下注 + 拟物化 + 单屏自适应；无头回归 + 浏览器端到端全通）+ PL003 UI 可读性与布局治理已实施（V0.1.2.0，2026-11-07：盘面撤菜名 / 容器 480px / 状态行分层 / emoji 替换 / 落格反馈；taste-skill 复检非豁免 FAIL 清零）+ PL004 弹珠机玩法核心重构已实施（V0.1.3.0，2026-12-24：8 品类 + 确定性弹珠物理 + 3 珠状态机 + 交互骨架；无头回归 3/3 + 探针 14/14）+ PL005 弹珠机拟物视觉与猫咪资产已实施（V0.1.4.0，2026-12-24：预览图定稿视觉 + 纯白/奶牛德文四位置 + 终局去重换岗；资产断言 7/7 + 端到端 18/18）**
 
 ---
 
@@ -406,3 +406,52 @@ PL002/PL003 的轮盘赌场结构（37 格号码 + 红黑下注 + 3 轮权重收
 - 涉及模块：config/candidates.json、config/rules.json、js/candidates.js、js/rules.js、js/plinko.js（新）、js/ui.js、js/main.js、index.html、css/plinko.css（新）、.temp/verify_*、.temp/probe_pl004_ui.js
 - 删除：js/bet.js、js/weights.js、js/wheel.js、js/converge.js、css/wheel.css、旧 verify/probe
 - 不涉及：js/random.js（沿用）
+
+## PL005. 弹珠机拟物视觉与猫咪资产（2026-12-24 定案）
+
+> 来源：用户预览图定稿（两屏：主屏 + 结果浮层）+ 猫咪元素拍板（纯白德文 + 奶牛德文，四位置 + 终局去重换岗，AI 生图透明底位图）
+> 状态：✅ **已实施（2026-12-24：完整拟物视觉对齐预览图；5 张透明 WebP 猫咪资产；四位置 + .result-open 终局去重换岗；无头回归 4/4 + 端到端 18/18 + 320/375/430 单屏无溢出）**
+> 目标版本：V0.1.4.0（已定版：version.json 单点 + README 徽章 + x.progress 版本行 + z.plan 状态行同步）
+
+### 背景
+
+PL004 骨架已可玩但为朴素基础样式。按预览图（木纹弹珠机、玻璃反光、深绿毛毡钉板、金属钉/弹珠、8 格金格高亮、奶油结果卡）和猫咪元素完成视觉定稿：两只德文卷毛猫（纯白 + 奶牛）按四位置部署，终局浮层出现时同一对猫换岗（看盘员退场、结果卡下沿探头），不出现重复 4 只。
+
+### 决策结论（2026-12-24）
+
+1. **视觉对齐预览图**：深色背景 + 木纹机框（多层渐变/内阴影/螺丝钉装饰）+ 玻璃罩斜向高光 + 深绿毛毡钉板 + 金属钉/弹珠 + 8 格（金色高亮落点）+ 战绩卡 + 金橙「就吃这个」/ 深灰「再弹一颗」+ 奶油结果卡
+2. **猫咪资产（AI 生图透明底位图）**：纯白德文 / 奶牛德文；源图纯洋红底 →色键抠透明 →trim→缩放→带 alpha WebP 存 `assets/cats/`
+3. **四位置部署**：
+   - 机台顶看盘员：木框上沿左白右奶牛，拖拽/投放时整只轻微歪头倾身（只动 transform）
+   - 空战绩区趴等：0 颗时趴睡猫图
+   - 滑槽两端发球员爪：拖拽中（`.machine.dragging`）左白爪/右奶牛爪出现，松手即收（静态保持预览图干净）
+   - 结果卡底部双猫探头：结果浮层卡片**下沿**左右各一只（复用白/奶牛探头位图）
+4. **去重换岗**：终局浮层出现（`.app.result-open`）时看盘员退场（opacity 0），画面只保留结果卡 2 只猫——同一对角色换位，不重复
+5. **性能红线**：动效只动 transform/opacity；猫咪 img 固定宽高防布局抖动、装饰性 `alt="" aria-hidden="true"`；资产本地内嵌离线包
+6. **单屏不回退**：480px 居中、100dvh 无滚动、安全区、≥44px 点击区；360/430 断点微调
+
+### 设计要点与具体修改方案
+
+#### 猫咪资产（assets/cats/，新增）
+
+- 5 张透明底 WebP：`cat-white.webp`（白猫探头/趴框）、`cat-cow.webp`（奶牛猫探头/趴框）、`cat-sleep.webp`（空战绩趴睡）、`paw-white.webp`（白猫爪）、`paw-cow.webp`（奶牛猫爪）
+- 生成口径：纯洋红底 #FF00FF、无文字无其他物体、单只居中；抠图 `magick 源.png -fuzz 20% -transparent '#FF00FF' -trim +repage -resize 240x -quality 82 out.webp`
+- 复用：顶框看盘员 & 结果卡探头共用 `cat-white` / `cat-cow`；四位置不新增角色
+- 源图留 `.temp/` 不入库
+
+#### index.html / css/plinko.css
+
+- 新增 DOM：`.frame-cats`（机台顶两只）、`.record-empty` 内 `cat-sleep`、`.slot` 内 `.slot-paw` 两只、`.result-cats`（结果卡下沿两只）
+- CSS：完整拟物（木框/玻璃/毡板/金属钉/金格高亮/战绩卡/按钮/奶油卡）；状态规则：`.machine.dragging` 显爪 + 看盘员歪头，`.app.result-open` 隐藏看盘员 + 显示结果卡探头；落格脉冲/按钮按压保持
+- 保持 `.app` 480px 居中、单屏无滚动
+
+#### 验证（.temp/ + 浏览器）
+
+- `verify_pl005_assets.js`：5 张资产存在/非空/WEBP 魔数；index.html 引用齐全；CSS 含 `.frame-cats/.result-cats/.slot-paw/.result-open` 规则；run_all.py 加入枚举
+- 无头浏览器 inspect 三档截图 + 目检（390 档对齐预览图，桌面 480 居中）；交互端到端冒烟（拖拽→落格→高亮/战绩→结果浮层→再来一局）
+
+### 关联
+
+- 版本：V0.1.4.0
+- 涉及：index.html、css/plinko.css、assets/cats/*（新）、.temp/verify_pl005_assets.js、README/x.progress/z.plan（定版同步）
+- 不涉及：js/ 核心逻辑（plinko/rules/candidates/random）、js/ui.js 主干、js/main.js 状态机、config/（零改动）

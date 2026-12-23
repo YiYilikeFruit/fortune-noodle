@@ -251,9 +251,13 @@ export function playPath(refs, path, stepMs) {
     const start =
       typeof performance !== "undefined" ? performance.now() : Date.now();
     const frame = (now) => {
+      // rAF 时间戳可能早于基准（帧开始时间）→ 夹到 [0,1] 防负索引取空
       const elapsed = now - start;
-      const t = total > 0 ? Math.min(1, elapsed / total) : 1;
-      const idx = Math.min(path.length - 1, Math.floor(t * (path.length - 1)));
+      const t = total > 0 ? Math.min(1, Math.max(0, elapsed / total)) : 1;
+      const idx = Math.max(
+        0,
+        Math.min(path.length - 1, Math.floor(t * (path.length - 1))),
+      );
       const [x, y] = path[idx];
       refs.flyBall.style.transform = `translate(${x * width - size / 2}px, ${y * height - size / 2}px)`;
       if (t < 1) {
