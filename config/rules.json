@@ -11,5 +11,9 @@
     "maxSteps": 900,
     "binTopY": 0.93
   },
-  "configVersion": "rules-v3"
+  "playback": {
+    "speed": 1.35,
+    "maxDurationMs": 2200
+  },
+  "configVersion": "rules-v4"
 }

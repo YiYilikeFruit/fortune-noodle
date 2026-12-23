@@ -1,7 +1,7 @@
 # 开发进度追踪（x.progress.md）
 
 > 依据：`z.plan.md`（幸运饭桶方案报告，PL001- PL004）
-> 当前版本：V0.1.5.0（单一来源：`config/version.json`；AGENTS.md「版本号唯一来源」约定）
+> 当前版本：V0.1.6.0（单一来源：`config/version.json`；AGENTS.md「版本号唯一来源」约定）
 > 记录格式：状态 [⏳ 待开发, ✅ 已完成] / 优先级 [高, 中, 低]
 > 执行原则：每阶段完成后运行验证命令确认无回归，再进入下一阶段
 > 错误策略：不崩溃、不阻塞、有提示、能自愈——统一中文错误类型 / fail-fast 与明确回落并用 / 宽容解析（详见 AGENTS.md 错误策略主线）
@@ -18,7 +18,8 @@ node .temp/verify_rules.js        # PL004.1 规则契约：balls / physics / 缺
 node .temp/verify_plinko.js       # PL004.2 弹珠物理：35 钉 / 确定性 / 落格 / 投点行为
 node .temp/probe_pl004_ui.js      # PL004.3 UI 探针（DOM stub）：渲染 / 投珠流程 / 状态
 node .temp/verify_pl005_assets.js # PL005 猫咪资产与四位置/去重换岗不变量
-node .temp/e2e_pl005.js           # PL005 浏览器端到端（需 http://localhost:8000）
+node .temp/verify_pl007_polish.js # PL007 手感与可用性静态不变量（热区/音效/模态/减弱动效等）
+node .temp/e2e_pl005.js           # 浏览器端到端（含 PL007 扩展；需 http://localhost:8000）
 ```
 
 ---
@@ -303,3 +304,49 @@ node .temp/e2e_pl005.js           # PL005 浏览器端到端（需 http://localh
 #### PL006.3 定版与提交
 
 - [x] PL006.3.a 版本定版 V0.1.5.0 四处同步 + 临时清理 + commit/push——验证：git log（2026-12-24 完成：version/README/x.progress/z.plan 四处一致；.temp 旧素材清理）
+
+### PL007 弹珠机手感与可用性优化（依据 z.plan.md PL007 方案，2026-12-24 规划）
+
+> 目标：按四技能审计清单逐项优化——触控热区/布局稳定/回放节奏/碰撞反馈/落格叠层/音效/可访问性/视觉打磨
+> 已拍板（2026-12-24）：战绩行 ≥44px、滑槽扩热区、record 定高；rules 增 playback（rules-v4）；simulateBall 返回 hits；WebAudio 零资源音效 + 静音持久化；模态 inert/Esc/Tab 约束/aria-live；reduced-motion + vibrate 降级；钉阵铺满/320 字 10px/seed 移结果卡/首次引导
+> 硬限制：核心确定性不破（物理只加 hits 不改轨迹）；动效只动 transform/opacity；禁 WebGL/WASM/Workers/eval；零外部资源；版本归属 V0.1.6.0
+
+#### PL007.1 触控与布局稳定（css/plinko.css）
+
+- [x] PL007.1.a `.record-row` min-height 44px（≤360 降 40px）；`.slot::before` 扩展热区至 ≥44px——验证：e2e 测量行高 + 探针/静态断言（2026-12-24 完成：e2e 行高 44px；slot::before 上下 8px 扩热区；mute 按钮 ::before 44px 热区；320 档行高 40px）
+- [x] PL007.1.b `.record { min-height: var(--record-min-h) }` 固定战绩卡高度消 38px 抖动（初始/1 颗/3 颗等高）——验证：e2e 三态 record 高度相等 + 320 仍单屏（2026-12-24 完成：390 三态 record 均 178px、machine 504px 全程零跳动；320 三态均 166px，320×568 无滚动无横溢）
+
+#### PL007.2 回放节奏与物理碰撞事件（config/rules.json + js/rules.js + js/plinko.js + js/main.js）
+
+- [x] PL007.2.a rules.json 增 `playback { speed, maxDurationMs }` + configVersion → rules-v4；rules.js 校验/缺省回落 PLAYBACK_DEFAULTS——验证：verify_rules 新断言 + 真实配置（2026-12-24 完成：playback 1.35/2200；verify_rules 15/15；缺省回落与 6 路非法值拦截）
+- [x] PL007.2.b plinko.js：钉阵铺满（PEG_TOP_Y 0.10 / GAP 0.125）+ simulateBall 返回确定性 hits [{step, peg, row}]——验证：verify_plinko hits 结构/确定性 + 8 格覆盖/投点倾向仍过（2026-12-24 完成：verify_plinko 15/15；hits 确定性深等、step 非降、peg/row 合法、24 样本均至少撞一钉；8 格覆盖/投点倾向仍通过）
+- [x] PL007.2.c main.js 回放时长 = min(maxDurationMs, raw/speed)；reduced-motion 时 stepMs=0 直达落点——验证：e2e 时长断言 + 模拟减弱动效（2026-12-24 完成：480 样本回放均 1397ms/p90 1951ms/max 2200ms（原 raw max 4008ms）；e2e 减弱动效 <800ms 直达）
+
+#### PL007.3 零资源音效（js/sfx.js 新 + index.html + css）
+
+- [x] PL007.3.a js/sfx.js：createSfx（unlock/peg/land/click/win/setMuted/isMuted/toggleMuted）+ pegTone 纯函数；无 AudioContext 环境 no-op；静音 localStorage 记忆——验证：node 探针调用不抛错 + e2e 静音按钮持久化（2026-12-24 完成：sfx.js 全合成包络；静音键 fortune-noodle:muted；e2e 点击静音→localStorage=1/aria-pressed=true，再点恢复 0）
+- [x] PL007.3.b index.html 顶部栏静音按钮（内联 SVG 喇叭/斜线，aria-pressed）+ 首次 pointerdown/keydown 解锁 + 按钮点击音——验证：e2e 点击切换 + aria 断言（2026-12-24 完成：#btn-mute 在 .top-right；首次手势 unlock；pointerdown 委托按钮 click 音）
+
+#### PL007.4 反馈层（js/ui.js + js/plinko.js + css/plinko.css）
+
+- [x] PL007.4.a 钉碰撞：flashPeg（.peg.hit 180ms）+ playPath 回调 onHit + 音效 peg(row)——验证：probe flashPeg + verify hits + e2e 有命中不报错（2026-12-24 完成：flashPeg/.peg.hit keyframes；playPath onHit 按 step 触发；probe 命中钉断言 + e2e 全流程零异常）
+- [x] PL007.4.b 落格叠层：bumpMachine（.bump 220ms）+ pulseLastRow（row-in）+ pulseEat（btn-pop）+ hopCats（.hop-left/right）——验证：probe 类名断言 + CSS 静态断言（2026-12-24 完成：四类反馈 class/keyframe 齐全；probe 5 路辅助断言通过；e2e 首次可用 pop 断言通过）
+- [x] PL007.4.c 结果浮层入场：.result-overlay overlay-in / .result-box result-pop（overshoot）/ .result-cats cats-in——验证：e2e 计算样式 animationName ≠ none（2026-12-24 完成：e2e 计算样式 result-pop + cats-in 生效）
+
+#### PL007.5 可访问性与降级（js/ui.js + js/main.js + index.html + css）
+
+- [x] PL007.5.a 模态：renderResult/showFatal → setModalState(true)（inert + aria-hidden + tabindex -1 兜底）；hideResult 还原；Tab 约束在浮层；Esc 关闭回 done/landed——验证：e2e inert/背景无可聚焦/Esc/Tab + probe 断言（2026-12-24 完成：probe setModalState 暂存/恢复断言通过；e2e 背景 inert+aria-hidden、Tab 停留 btn-replay、Esc 关闭回 done 且场景恢复）
+- [x] PL007.5.b `#record-status` aria-live=polite；seed 行迁至结果卡 `#result-seed`（setSeedLine 改写结果卡）——验证：e2e seed 文本 + 静态断言（2026-12-24 完成：e2e 结果卡显示 seed: e2e-pl007（URL）· 规则 rules-v4；记录区无 #seed-line）
+- [x] PL007.5.c prefers-reduced-motion：CSS 全局关动画/过渡 + JS prefersReducedMotion；navigator.vibrate 轻震带 try/catch——验证：e2e 模拟 reduce 直达落点 + 静态断言（2026-12-24 完成：CSS @media reduce 全局 0.001ms；JS prefersReducedMotion 直达 + 跳过钉闪视觉；CDP 模拟 reduce 实测 <800ms；vibrate 带 try/catch）
+
+#### PL007.6 视觉打磨（css/plinko.css + index.html）
+
+- [x] PL007.6.a 首次引导：.machine.idle 珠 bob + 光环 pulse（仅未投时显示）——验证：CSS 断言 + 初始截图目检（2026-12-24 完成：初始截图见珠光环；拖拽中停掉动画；落第一颗后 idle 类移除）
+- [x] PL007.6.b 320 品类字 10px 紧字距（无溢出）；提示字号 13px——验证：viewports 320 无溢出 + 截图（2026-12-24 完成：320 实测 binFont 10px/-0.6px、binOverflow 空；提示 13px）
+- [x] PL007.6.c 顶部栏 .top-right 包裹静音 + 余珠胶囊——验证：e2e/截图（2026-12-24 完成：截图顶部栏含静音按钮+余珠胶囊；初始/结果态布局正常）
+
+#### PL007.7 验证、文档与定版
+
+- [x] PL007.7.a verify_rules / verify_plinko / probe_pl004_ui 适配 + verify_pl007_polish 新增 + run_all 加入——验证：run_all 全绿（2026-12-24 完成：run_all 5/5（60 断言）；probe_pl004_ui 16/16）
+- [x] PL007.7.b e2e_pl005 扩展（等高/行高/模态/Esc/静音/动效/reduced-motion）+ 回归全跑 + 三档视口——验证：e2e 全过 + viewports 无溢出（2026-12-24 完成：e2e 30/30；320/375/430 全部 scrollH=innerH 无横溢；audit 复测布局跳动 0、回放 max 2200ms）
+- [x] PL007.7.c 版本定版 V0.1.6.0 四处同步 + README 更新（sfx/playback/rules-v4）+ commit/push——验证：grep 四处一致 + git log（2026-12-24 完成）

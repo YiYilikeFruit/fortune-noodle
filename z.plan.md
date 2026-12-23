@@ -5,7 +5,7 @@
 > 平台：小红书 App WebView 沙箱（Chromium ≥ 93），纯 HTML5 单页应用（HTML + CSS + JS），无后端、无构建
 > 技术约束：见 AGENTS.md 运行与验证（可用 CSS3 动画/过渡、Canvas 2D、SVG、fetch/localStorage、触摸/手势；禁用 WebGL/WASM/Workers/eval/new Function/document.write/内联事件/外链 JS）
 > 参考基准：AGENTS.md 结构（通用工具 → 配置 → 业务核心{旋转/下注/收敛/候选集管理} → 界面 → 静态数据）与代码规范；错误策略主线（不崩溃/不阻塞/有提示/能自愈）
-> 实施状态：✅ **PL001 完整 MVP 已实施（V0.1.0.0，2026-08-26）+ PL002 赌场轮盘式玩法重构已实施（V0.1.1.0，2026-08-27：珠子式转盘 + 赌桌下注 + 拟物化 + 单屏自适应；无头回归 + 浏览器端到端全通）+ PL003 UI 可读性与布局治理已实施（V0.1.2.0，2026-11-07：盘面撤菜名 / 容器 480px / 状态行分层 / emoji 替换 / 落格反馈；taste-skill 复检非豁免 FAIL 清零）+ PL004 弹珠机玩法核心重构已实施（V0.1.3.0，2026-12-24：8 品类 + 确定性弹珠物理 + 3 珠状态机 + 交互骨架；无头回归 3/3 + 探针 14/14）+ PL005 弹珠机拟物视觉与猫咪资产已实施（V0.1.4.0，2026-12-24：预览图定稿视觉 + 纯白/奶牛德文四位置 + 终局去重换岗；资产断言 7/7 + 端到端 18/18）+ PL006 弹珠机回归收尾与文档定版已实施（V0.1.5.0，2026-12-24：文档口径清理 + 全量回归 + 定版）**
+> 实施状态：✅ **PL001 完整 MVP 已实施（V0.1.0.0，2026-08-26）+ PL002 赌场轮盘式玩法重构已实施（V0.1.1.0，2026-08-27：珠子式转盘 + 赌桌下注 + 拟物化 + 单屏自适应；无头回归 + 浏览器端到端全通）+ PL003 UI 可读性与布局治理已实施（V0.1.2.0，2026-11-07：盘面撤菜名 / 容器 480px / 状态行分层 / emoji 替换 / 落格反馈；taste-skill 复检非豁免 FAIL 清零）+ PL004 弹珠机玩法核心重构已实施（V0.1.3.0，2026-12-24：8 品类 + 确定性弹珠物理 + 3 珠状态机 + 交互骨架；无头回归 3/3 + 探针 14/14）+ PL005 弹珠机拟物视觉与猫咪资产已实施（V0.1.4.0，2026-12-24：预览图定稿视觉 + 纯白/奶牛德文四位置 + 终局去重换岗；资产断言 7/7 + 端到端 18/18）+ PL006 弹珠机回归收尾与文档定版已实施（V0.1.5.0，2026-12-24：文档口径清理 + 全量回归 + 定版）+ PL007 弹珠机手感与可用性优化已实施（V0.1.6.0，2026-12-24：音效/钉碰撞/落格叠层/触控热区/定高/模态隔离/减弱动效/视觉打磨；verify 5/5 + 探针 16/16 + 端到端 30/30）**
 
 ---
 
@@ -484,3 +484,77 @@ PL004/PL005 完成后，`AGENTS.md` 的项目简介与提交示例仍为轮盘/�
 - 版本：V0.1.5.0
 - 涉及：AGENTS.md、README.md、z.plan.md、x.progress.md、config/version.json（定版同步）
 - 不涉及：js/css/html/assets/config 逻辑（零改动）
+
+## PL007. 弹珠机手感与可用性优化（2026-12-24 定案）
+
+> 来源：game-feel / game-ui-ux / audio-design / taste-skill 四技能联合审计（实测数据：弹珠飞行 p90 2.5s / 最大 3.9s、战绩行 28px、空态↔落格机台高度抖动 38px、结果浮层背景仍可 Tab 聚焦、Esc 无效、零 AudioContext、钉板零碰撞反馈、无 reduced-motion、320 品类字 9.5px、棋盘底部 18% 空毡）
+> 状态：✅ **已实施（2026-12-24：音效/钉碰撞/落格叠层/触控热区/定高/模态隔离/减弱动效/视觉打磨；verify 5/5 60 断言 + probe 16/16 + e2e 30/30 + 三档单屏；回放 max 2200ms、布局跳动归零）**
+> 目标版本：V0.1.6.0（已定版：version.json 单点 + README 徽章 + x.progress 版本行 + z.plan 状态行同步）
+
+### 决策结论（2026-12-24）
+
+1. **触控与布局稳定**：`.record-row` 最小高度 44px；滑槽 `::before` 扩展出 ≥44px 触摸热区；`.record` 定高（`--record-min-h`）消除状态切换 38px 抖动
+2. **回放节奏独立于物理**：`rules.json` 新增 `playback { speed, maxDurationMs }`（rules-v4）；回放时长 = min(maxDurationMs, 物理时长 / speed)，同 seed 轨迹/落格不变，只改播放节奏
+3. **钉碰撞反馈**：`simulateBall` 返回确定性 `hits: [{step, peg, row}]`；回放时 `flashPeg` 钉子闪金 + `sfx.peg(row)` 音高随行升高（±±随机微扰），落点前全程有实体反馈
+4. **落格叠层**：机台轻微 bump（220ms）；落点格金格 pop；新战绩行滑入（`row-in`）；看盘猫落点半区轻跳（.hop-left/right）；「就吃这个」首次可用脉冲提醒；结果浮层遮罩淡入 + 奶油卡 overshoot + 双猫上探缓动
+5. **零资源音效（audio-design 总线思路）**：新增 `js/sfx.js`（WebAudio 合成：peg/land/click/win；Master 增益；首次 pointerdown/keydown 解锁；静音按钮 + localStorage 记忆；无 AudioContext 环境 no-op 降级）
+6. **可访问性**：结果浮层打开时背景 `inert` + `aria-hidden` + tabindex 降级（Chromium <102 兼容）；Tab 约束在浮层内、Esc 关闭回到弹珠界面；`#record-status` 加 `aria-live="polite"`；`prefers-reduced-motion`（JS 直达落点 + CSS 全局关动效）；`navigator.vibrate` 轻震带降级
+7. **视觉打磨**：钉阵铺满（`PEG_TOP_Y 0.10`、`PEG_ROW_GAP_Y 0.125`，同步物理与 UI 同源坐标）；320 品类字 10px 紧字距；提示字号 13px；seed/规则溯源行移至结果卡（`#result-seed`，记录区更干净）；首次引导（idle 珠呼吸 + 光环）
+8. **规则版本**：configVersion → `rules-v4`；`verify_rules` 增 playback 校验与缺省回落断言
+
+### 设计要点与具体修改方案
+
+#### 触控与布局（css/plinko.css）
+
+- `.record-row { min-height: 44px; padding: 8px 6px; }`（小屏 360 及以下可降 40px 并记录）
+- `.slot::before` 透明扩展热区（上下各 8px → 46px 高）；`.record { min-height: var(--record-min-h, 178px); }`
+- 360 断点 `--record-min-h` 适配（按实测定值，验证 320×568 仍单屏）
+
+#### 回放节奏与物理（config/rules.json + js/rules.js + js/plinko.js + js/main.js）
+
+- rules.json：`playback: { speed: 1.35, maxDurationMs: 2200 }`，`configVersion: "rules-v4"`
+- rules.js：`PLAYBACK_DEFAULTS` + playback 校验（speed>0、maxDurationMs>0、字符串弹性）；缺省回落默认
+- plinko.js：`PEG_TOP_Y 0.10` / `PEG_ROW_GAP_Y 0.125` 铺满；`simulateBall` 增 `hits`（同输入逐点确定）；验证 8 格覆盖/投点倾向/时长
+- main.js：回放时长按 playback 缩放；reduced-motion 时 stepMs=0（下一帧直达落点）
+
+#### 音效（js/sfx.js 新 + index.html + css）
+
+- `createSfx()`：unlock / peg(row) / land({edge,final}) / click() / win() / setMuted / isMuted / toggleMuted；`pegTone(row)` 纯函数；静音 key `fortune-noodle:muted`
+- index.html 顶部栏加静音按钮（内联 SVG 喇叭/静音斜线，aria-pressed），`#btn-mute`；`sfx.unlock` 挂首次 pointerdown/keydown；按钮点击统一 click 音（pointerdown 委托）
+- 无 AudioContext 环境全部 no-op（node 探针可直接调用不抛错）
+
+#### 可访问性与降级（js/ui.js + js/main.js + index.html）
+
+- `setModalState(refs, open)`：topbar/main 设 `inert` + `aria-hidden`；main 内可聚焦元素暂存并设 tabindex=-1（关闭恢复）
+- 结果浮层：打开后聚焦「再来一局」；Tab 约束在浮层；Esc 关闭回 done/landed；`showFatal` 同样进入模态态
+- `#record-status` `aria-live="polite"`；`#result-seed` 承接原 `#seed-line`（`setSeedLine` 改写入结果卡）
+- `prefers-reduced-motion`：CSS `@media (prefers-reduced-motion: reduce)` 关动画/过渡；JS `prefersReducedMotion()` 判断回放直达、跳过钉闪与震动
+- `navigator.vibrate`：落格 8ms / 末颗 18ms，try/catch 降级
+
+#### 反馈层（js/ui.js + js/plinko.js + css）
+
+- 钉闪：`.peg.hit` 180ms 缩放+金光；`flashPeg(refs, pegIndex)`
+- 落格：`.machine.bump` 220ms（transform）；`highlightBin`；`pulseLastRow`（row-in）；`pulseEat`（btn-pop）；`hopCats(refs, binIndex)`（.hop-left/.hop-right 猫跳）
+- 浮层：`.result-overlay` overlay-in 150ms / `.result-box` result-pop 220ms cubic-bezier overshoot / `.result-cats` cats-in 上探
+- 首次引导：`.machine.idle` 时珠子 bob + 光环 pulse；refresh 按相位切 `idle` 类
+
+#### 视觉打磨（css/plinko.css + index.html）
+
+- 320 品类字 10px + letter-spacing -0.6px（实测无溢出）；提示字号 12→13px
+- seed 行移入结果卡（`.rb-seed`），删 `.seed-line` 与旧 `#seed-line`
+- 顶部栏右侧包 `.top-right`（静音按钮 + 余珠胶囊）
+
+### 验证方案
+
+- `verify_rules.js`：playback 校验/缺省回落/真实配置 rules-v4
+- `verify_plinko.js`：hits 结构/确定性/有效性 + 新钉距下的 8 格覆盖/投点倾向
+- `verify_pl007_polish.js`（新）：静态不变量——44px 热区、record 定高、音频模块、reduced-motion、模态函数、动画规则、seed 迁移、320 字号、无禁用 API
+- `probe_pl004_ui.js` 适配：新 refs（topbar/main/result-seed/btn-mute）、setModalState、flashPeg/hopCats/bump/pulse、seed 写结果卡
+- `e2e_pl005.js` 扩展：记录高度一致、行高 ≥44、模态 inert/背景不可聚焦/Tab 约束/Esc 关闭、静音按钮持久化、结果卡入场动画、reduced-motion 直达落点、回放时长缩短
+- `audit_metrics` 复测：时长分布、布局跳动归零、触控尺寸达标
+
+### 关联
+
+- 版本：V0.1.6.0
+- 涉及：config/rules.json、js/rules.js、js/plinko.js、js/sfx.js（新）、js/ui.js、js/main.js、index.html、css/plinko.css、.temp/verify_*、.temp/probe_pl004_ui.js、.temp/e2e_pl005.js、README/x.progress/z.plan
+- 不涉及：config/candidates.json、js/candidates.js、js/random.js、assets/cats/*（零改动）

@@ -1,5 +1,5 @@
 /* ============================================================
-   幸运饭桶 · 弹珠机 - 样式（PL005 完整拟物视觉 + 猫咪资产）
+   幸运饭桶 · 弹珠机 - 样式（PL005 完整拟物视觉 + PL007 手感/可用性优化）
    约定：颜色/尺寸/阴影集中在 :root CSS 变量；单屏布局：body 100dvh
    防滚动、机台 flex 吸收剩余、战绩卡与操作行固定；拟物木框 + 玻璃
    反光 + 深绿毛毡钉板 + 金属钉/珠 + 8 格品类 + 金橙按钮 + 奶油结果卡。
@@ -30,6 +30,7 @@
   --cream-1: #fff7ed;
   --cream-2: #ffe8cc;
   --cat-h: 62px;
+  --record-min-h: 178px; /* PL007 战绩卡定高：消除空态↔落格 38px 布局跳动 */
   --font: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
 }
 
@@ -126,6 +127,52 @@ button {
   font-size: 11px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+}
+
+/* 顶部右侧工具组：静音按钮 + 余珠胶囊 */
+.top-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.mute-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid #2c2824;
+  border-radius: 50%;
+  background: #151413;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+/* 透明扩展热区到 44px（视觉不变） */
+.mute-btn::before {
+  content: "";
+  position: absolute;
+  inset: -7px;
+}
+
+.mute-btn .mute-slash {
+  display: none;
+}
+
+.mute-btn.muted .mute-slash {
+  display: block;
+}
+
+.mute-btn.muted .mute-wave {
+  display: none;
+}
+
+.mute-btn:not(:disabled):active {
+  transform: scale(0.92);
 }
 
 .balls-text {
@@ -257,6 +304,52 @@ button {
   transform: translate(2px, -2px) rotate(7deg);
 }
 
+/* 落格半区看盘猫轻跳（.hop-left/.hop-right 320ms，加载后自动回位） */
+.machine.hop-left .frame-cat.cat-white {
+  animation: cat-hop-left 0.32s ease-out;
+}
+
+.machine.hop-right .frame-cat.cat-cow {
+  animation: cat-hop-right 0.32s ease-out;
+}
+
+@keyframes cat-hop-left {
+  0%,
+  100% {
+    transform: translateX(-6px) rotate(-3deg);
+  }
+  40% {
+    transform: translateX(-6px) rotate(-3deg) translateY(-5px);
+  }
+}
+
+@keyframes cat-hop-right {
+  0%,
+  100% {
+    transform: translateX(6px) rotate(3deg);
+  }
+  40% {
+    transform: translateX(6px) rotate(3deg) translateY(-5px);
+  }
+}
+
+/* 机台落格轻震（220ms，只动 transform） */
+.machine.bump {
+  animation: machine-bump 0.22s ease-out;
+}
+
+@keyframes machine-bump {
+  0% {
+    transform: translateY(0);
+  }
+  35% {
+    transform: translateY(2px);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+
 /* 终局浮层出现：看盘员退场（同一对猫换岗到结果卡，不出现 4 只） */
 .app.result-open .frame-cats {
   opacity: 0;
@@ -279,6 +372,16 @@ button {
 
 .slot:active {
   cursor: grabbing;
+}
+
+/* 透明扩展热区：滑槽视觉 30px → 触控高约 46px（PL007） */
+.slot::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  right: -6px;
+  top: -8px;
+  bottom: -8px;
 }
 
 .slot-ball {
@@ -306,6 +409,52 @@ button {
 .slot-ball:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* 首次引导（.machine.idle）：珠子轻呼吸 + 光环扩散（只动 transform/opacity） */
+.slot-ball::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 200, 90, 0.75);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.machine.idle .slot-ball {
+  animation: ball-bob 1.5s ease-in-out infinite;
+}
+
+.machine.idle .slot-ball::after {
+  animation: ball-ring 1.6s ease-out infinite;
+}
+
+/* 拖拽中停掉引导动画（避免与手动拖动打架；松手投放后 idle 类随相位消失） */
+.machine.dragging .slot-ball,
+.machine.dragging .slot-ball::after {
+  animation: none;
+}
+
+@keyframes ball-bob {
+  0%,
+  100% {
+    transform: translate(-50%, -50%);
+  }
+  50% {
+    transform: translate(-50%, calc(-50% - 2px));
+  }
+}
+
+@keyframes ball-ring {
+  0% {
+    transform: scale(0.8);
+    opacity: 0.65;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
 }
 
 /* 发球员爪：默认隐身，拖拽时出现在滑槽两端（松手收起） */
@@ -372,6 +521,31 @@ button {
   box-shadow:
     0 1.5px 2px rgba(0, 0, 0, 0.55),
     inset 0 -1px 1px rgba(0, 0, 0, 0.35);
+}
+
+/* 钉碰撞闪光（PL007）：命中瞬间放大+金光，180ms 回位 */
+.peg.hit {
+  animation: peg-hit 0.18s ease-out;
+  z-index: 2;
+}
+
+@keyframes peg-hit {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.9);
+    background: radial-gradient(
+      circle at 35% 30%,
+      #fff6d0,
+      #ffd54f 55%,
+      #ff9d00 100%
+    );
+    box-shadow: 0 0 8px rgba(255, 210, 80, 0.95);
+  }
+  100% {
+    transform: scale(1);
+  }
 }
 
 .glass {
@@ -475,6 +649,7 @@ button {
   display: flex;
   flex-direction: column;
   gap: 3px;
+  min-height: var(--record-min-h);
   background: var(--card);
   border-radius: 12px;
   padding: 9px 12px 10px;
@@ -506,9 +681,11 @@ button {
 }
 
 .record-empty {
+  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 2px;
   padding: 2px 0 4px;
   text-align: center;
@@ -524,7 +701,7 @@ button {
 
 .record-empty-hint {
   margin: 0;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 
@@ -534,13 +711,15 @@ button {
   gap: 2px;
 }
 
+/* PL007：行高 ≥44px 触控达标；.fresh 为刚落格新行的一次性滑入 */
 .record-row {
   appearance: none;
   display: flex;
   align-items: center;
   gap: 7px;
   width: 100%;
-  padding: 5px 4px;
+  min-height: 44px;
+  padding: 8px 6px;
   border: none;
   border-radius: 6px;
   background: transparent;
@@ -548,6 +727,21 @@ button {
   font-size: 13px;
   text-align: left;
   cursor: pointer;
+}
+
+.record-row.fresh {
+  animation: row-in 0.18s ease-out;
+}
+
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .record-row .row-dot {
@@ -566,21 +760,13 @@ button {
 
 .record-hint {
   margin: 2px 0 0;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
   min-height: 0;
 }
 
 .record-hint:empty {
   display: none;
-}
-
-.seed-line {
-  margin: 2px 0 0;
-  font-size: 11px;
-  color: var(--muted);
-  word-break: break-all;
-  font-variant-numeric: tabular-nums;
 }
 
 /* ---------- 操作按钮 ---------- */
@@ -624,6 +810,24 @@ button {
   transform: scale(0.96);
 }
 
+/* 「就吃这个」首次可用时的一次性脉冲提醒（PL007） */
+.btn.pop {
+  animation: btn-pop 0.45s ease-out;
+}
+
+@keyframes btn-pop {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.04);
+    box-shadow:
+      0 0 0 3px rgba(255, 200, 90, 0.4),
+      0 3px 12px rgba(255, 150, 0, 0.5);
+  }
+}
+
 button:disabled {
   opacity: 0.4;
   pointer-events: none;
@@ -640,6 +844,16 @@ button:disabled {
   justify-content: center;
   padding: 24px 24px 62px;
   background: rgba(0, 0, 0, 0.64);
+  animation: overlay-in 0.15s ease-out;
+}
+
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .result-box {
@@ -655,6 +869,18 @@ button:disabled {
   box-shadow:
     0 0 0 2px rgba(255, 200, 120, 0.35),
     0 16px 40px rgba(0, 0, 0, 0.55);
+  animation: result-pop 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes result-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 .rb-small {
@@ -677,6 +903,19 @@ button:disabled {
   font-size: 12px;
   line-height: 1.6;
   color: #8a6a4a;
+}
+
+/* seed/规则溯源小字（PL007 自战绩卡移入结果卡） */
+.rb-seed {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: #a07a3c;
+  word-break: break-all;
+  font-variant-numeric: tabular-nums;
+}
+
+.rb-seed:empty {
+  display: none;
 }
 
 .rb-btn {
@@ -714,6 +953,18 @@ button:disabled {
   justify-content: space-between;
   align-items: flex-start;
   pointer-events: none;
+  animation: cats-in 0.24s ease-out 0.04s both;
+}
+
+@keyframes cats-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .result-cat {
@@ -751,11 +1002,30 @@ button:disabled {
   display: none;
 }
 
+/* ---------- 减弱动效（PL007 无障碍）：全局关动画/过渡，内容立即可见 ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .machine.idle .slot-ball,
+  .machine.idle .slot-ball::after {
+    animation: none;
+  }
+}
+
 /* ---------- 断点微调（手机宽度） ---------- */
 
 @media (max-width: 360px) {
   :root {
     --cat-h: 52px;
+    --record-min-h: 166px;
   }
 
   .brand {
@@ -763,7 +1033,8 @@ button:disabled {
   }
 
   .bin {
-    font-size: 9.5px;
+    font-size: 10px;
+    letter-spacing: -0.6px;
     height: 42px;
   }
 
@@ -774,6 +1045,11 @@ button:disabled {
 
   .record {
     padding: 8px 10px 9px;
+  }
+
+  .record-row {
+    min-height: 40px;
+    padding: 6px 5px;
   }
 
   .cat-sleep {

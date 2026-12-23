@@ -46,8 +46,11 @@ export function collectRefs() {
   const byId = (id) => document.getElementById(id);
   const refs = {
     app: byId("app"),
+    topbar: byId("topbar"),
+    main: byId("main"),
     ballsText: byId("balls-text"),
     ballDots: byId("ball-dots"),
+    btnMute: byId("btn-mute"),
     machine: byId("machine"),
     slot: byId("slot"),
     slotBall: byId("slot-ball"),
@@ -60,13 +63,13 @@ export function collectRefs() {
     recordEmpty: byId("record-empty"),
     recordRows: byId("record-rows"),
     recordHint: byId("record-hint"),
-    seedLine: byId("seed-line"),
     btnEat: byId("btn-eat"),
     btnAgain: byId("btn-again"),
     resultCard: byId("result-card"),
     resultSmall: byId("result-small"),
     resultTitle: byId("result-title"),
     resultList: byId("result-list"),
+    resultSeed: byId("result-seed"),
     btnReplay: byId("btn-replay"),
     statusBar: byId("status-bar"),
   };
@@ -227,10 +230,11 @@ export function bindSlotDrag(refs, handlers = {}) {
 }
 
 // 回放物理轨迹：按 path 逐帧把珠子 transform 平移到位（只动 transform）
-// 输入：refs；path 采样点数组 [[x,y],...]（归一化）；stepMs 每步时长（毫秒）
+// 输入：refs；path 采样点数组 [[x,y],...]（归一化）；stepMs 每步时长（毫秒）；
+//   options = { hits: [{step, peg, row}], onHit(peg, row) }（PL007 钉碰撞回调）
 // 输出：Promise（播放完成 resolve；无 rAF/无布局环境直接 resolve）
-// 行为：飞行球先显示；按时间比例索引 path 点；完成后保持末尾位置（调用方隐藏）
-export function playPath(refs, path, stepMs) {
+// 行为：飞行球先显示；按时间比例索引 path 点；逐条触发到达当前步的钉碰撞事件
+export function playPath(refs, path, stepMs, { hits = [], onHit = null } = {}) {
   if (!Array.isArray(path) || path.length < 2) {
     return Promise.resolve();
   }
@@ -247,6 +251,8 @@ export function playPath(refs, path, stepMs) {
   const height = rect.height || 1;
   const size = refs.flyBall.offsetWidth || 15;
   const total = (path.length - 1) * stepMs;
+  const hitList = Array.isArray(hits) ? hits : [];
+  let hitPtr = 0;
   return new Promise((resolve) => {
     const start =
       typeof performance !== "undefined" ? performance.now() : Date.now();
@@ -260,6 +266,13 @@ export function playPath(refs, path, stepMs) {
       );
       const [x, y] = path[idx];
       refs.flyBall.style.transform = `translate(${x * width - size / 2}px, ${y * height - size / 2}px)`;
+      if (onHit) {
+        while (hitPtr < hitList.length && hitList[hitPtr].step <= idx) {
+          const hit = hitList[hitPtr];
+          hitPtr += 1;
+          onHit(hit.peg, hit.row);
+        }
+      }
       if (t < 1) {
         requestAnimationFrame(frame);
       } else {
@@ -273,6 +286,112 @@ export function playPath(refs, path, stepMs) {
 // 隐藏飞行珠子（落格后调用）
 export function hideFlyBall(refs) {
   refs.flyBall.hidden = true;
+}
+
+// 是否偏好减弱动效（prefers-reduced-motion；node/老环境无 matchMedia 返回 false）
+export function prefersReducedMotion() {
+  return (
+    typeof matchMedia === "function" &&
+    matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+// 钉子命中闪光：给对应钉加 .hit（180ms 缩放+金光），重新触发动画
+export function flashPeg(refs, pegIndex) {
+  const peg = refs.pegs.children?.[pegIndex];
+  if (!peg) {
+    return;
+  }
+  peg.classList.remove("hit");
+  if (typeof peg.offsetWidth === "number") {
+    void peg.offsetWidth; // 强制重排以重播动画（stub 环境跳过）
+  }
+  peg.classList.add("hit");
+  if (typeof setTimeout === "function") {
+    setTimeout(() => peg.classList.remove("hit"), 200);
+  }
+}
+
+// 机台轻震（落格瞬间 220ms bump；只动 transform，可重播）
+export function bumpMachine(refs) {
+  const el = refs.machine;
+  el.classList.remove("bump");
+  if (typeof el.offsetWidth === "number") {
+    void el.offsetWidth;
+  }
+  el.classList.add("bump");
+  if (typeof setTimeout === "function") {
+    setTimeout(() => el.classList.remove("bump"), 240);
+  }
+}
+
+// 最新战绩行滑入（给最后一行加 .fresh，一次性动画不随重渲染重播）
+export function pulseLastRow(refs) {
+  const rows = refs.recordRows.querySelectorAll(".record-row");
+  if (!rows.length) {
+    return;
+  }
+  rows[rows.length - 1].classList.add("fresh");
+}
+
+// 「就吃这个」首次可用时轻脉冲（一次性 class；下次新局由 main 决定是否再加）
+export function pulseEat(refs) {
+  refs.btnEat.classList.add("pop");
+}
+
+// 看盘猫跳跃：落点左半区白猫跳、右半区奶牛猫跳（.hop-left/.hop-right 320ms）
+export function hopCats(refs, binIndex) {
+  const cls = binIndex < BIN_COUNT / 2 ? "hop-left" : "hop-right";
+  refs.machine.classList.remove("hop-left", "hop-right");
+  if (typeof refs.machine.offsetWidth === "number") {
+    void refs.machine.offsetWidth;
+  }
+  refs.machine.classList.add(cls);
+  if (typeof setTimeout === "function") {
+    setTimeout(() => refs.machine.classList.remove(cls), 360);
+  }
+}
+
+// 模态背景隔离：结果浮层打开时背景 inert + aria-hidden + 聚焦降级（PL007）
+// 输入：refs；open=true 进入模态（背景不可聚焦/不可读屏），false 恢复
+// 行为：inert 属性（Chromium ≥102 原生）+ aria-hidden；老引擎兜底把 main 内
+//   可聚焦元素的 tabindex 暂存并置 -1，关闭时恢复原值
+export function setModalState(refs, open) {
+  for (const el of [refs.topbar, refs.main]) {
+    try {
+      el.inert = open;
+    } catch {
+      // 不支持 inert 的引擎：仍走下方 tabindex 兜底
+    }
+    if (open) {
+      el.setAttribute("aria-hidden", "true");
+    } else if (typeof el.removeAttribute === "function") {
+      el.removeAttribute("aria-hidden");
+    }
+  }
+  const focusables = refs.main.querySelectorAll("button, [tabindex]");
+  for (const el of focusables) {
+    if (open) {
+      if (!("tabSaved" in el.dataset)) {
+        const prev =
+          typeof el.getAttribute === "function"
+            ? el.getAttribute("tabindex")
+            : null;
+        el.dataset.tabSaved = prev === null || prev === undefined ? "" : prev;
+      }
+      el.setAttribute("tabindex", "-1");
+    } else if ("tabSaved" in el.dataset) {
+      const saved = el.dataset.tabSaved;
+      if (saved === "") {
+        if (typeof el.removeAttribute === "function") {
+          el.removeAttribute("tabindex");
+        }
+      } else {
+        el.setAttribute("tabindex", saved);
+      }
+      delete el.dataset.tabSaved;
+    }
+  }
 }
 
 // 落格高亮：给落点格加 .hit（其余清除）
@@ -386,6 +505,7 @@ export function renderResult(refs, { results, chosenIndex }) {
     .join(" · ");
   refs.resultCard.hidden = false;
   refs.app.classList.add("result-open");
+  setModalState(refs, true);
   refs.btnReplay.textContent = "再来一局";
   if (typeof refs.btnReplay.focus === "function") {
     try {
@@ -396,10 +516,11 @@ export function renderResult(refs, { results, chosenIndex }) {
   }
 }
 
-// 隐藏结果浮层（再来一局/重开）
+// 隐藏结果浮层（再来一局/重开/Esc 关闭）
 export function hideResult(refs) {
   refs.resultCard.hidden = true;
   refs.app.classList.remove("result-open");
+  setModalState(refs, false);
 }
 
 // 展示启动失败信息（配置坏/骨架缺等致命错误；复用结果浮层容器）
@@ -411,6 +532,7 @@ export function showFatal(refs, message) {
   refs.btnReplay.textContent = "重试";
   refs.resultCard.hidden = false;
   refs.app.classList.add("result-open");
+  setModalState(refs, true);
 }
 
 // 状态提示（错误策略主线：有提示不弹窗；空串隐藏）
@@ -418,12 +540,12 @@ export function setStatus(refs, message) {
   refs.statusBar.textContent = message;
 }
 
-// 更新 seed 溯源信息（战绩卡底部小字：seed + 来源 + 规则版本）
+// 更新 seed 溯源信息（PL007：移至结果卡底部小字，记录区更干净）
 // 输入：refs；seed 字符串；source "url"|"stored"|"random"；configVersion 可空
 export function setSeedLine(refs, seed, source, configVersion) {
   const sourceName =
     source === "url" ? "URL" : source === "stored" ? "本地记忆" : "随机生成";
-  refs.seedLine.textContent = `seed: ${seed}（${sourceName}）${configVersion ? ` · 规则 ${configVersion}` : ""}`;
+  refs.resultSeed.textContent = `seed: ${seed}（${sourceName}）${configVersion ? ` · 规则 ${configVersion}` : ""}`;
 }
 
 // ===== js/ui.js 模块说明 =====
@@ -431,20 +553,23 @@ export function setSeedLine(refs, seed, source, configVersion) {
 // 函数清单与逻辑：
 // - resolveSeedSource(urlHash, stored, randomFn)：seed 三来源解析（URL → 记忆 → 随机），
 //   编码异常回落原文（宽容解析），纯函数
-// - collectRefs()：骨架 24 个关键节点收集与缺失守卫（中文报错点名 #id）
+// - collectRefs()：骨架 27 个关键节点收集与缺失守卫（中文报错点名 #id）
 // - renderMachine(refs, {pegs, candidates})：35 颗钉（PEGS 同源坐标→百分比）+ 8 个品类格，
 //   一次性重建；品类数必须等于 BIN_COUNT（防契约脱节）
 // - renderHeader(refs, {total, spent})：剩 N 颗 / N 颗已弹完 + 金/暗圆点
 // - setSlotPosition / setSlotVisible：滑槽珠子位置（clampDropX）与显隐
 // - calcDropX(clientX, rect)：指针横坐标→投点（夹紧；rect 非法回落 0.5）
 // - bindSlotDrag(refs, handlers)：pointer 拖拽（.dragging 类供爪显隐）+ 键盘（←→/Enter/Space）
-// - playPath(refs, path, stepMs)：rAF 按轨迹点回放（只改 transform；无 rAF 直接 resolve）
+// - playPath(refs, path, stepMs, {hits, onHit})：rAF 回放（只改 transform；逐条触发钉碰撞回调）
 // - hideFlyBall / highlightBin / clearBinHighlight：落格显隐与金色高亮
+// - prefersReducedMotion()：读 prefers-reduced-motion 媒体查询（无 matchMedia 返回 false）
+// - flashPeg / bumpMachine / pulseLastRow / pulseEat / hopCats：落格与碰撞的轻反馈 class
+// - setModalState(refs, open)：结果浮层模态隔离（背景 inert + aria-hidden + tabindex 兜底）
 // - renderRecord(refs, {...})：战绩标题/状态/空态/行（selected 高亮）/提示快照
 // - renderOps(refs, {...})：按钮可用态（dropping/result 全禁；0 战绩全禁；珠子用尽禁再弹）
 // - bindRecordRows(refs, handler)：记录行事件委托（data-index）
-// - renderResult / hideResult / showFatal：结果浮层（.result-open 驱动猫咪换岗）、隐藏、致命错误
-// - setStatus / setSeedLine：状态提示与 seed 溯源小字
+// - renderResult / hideResult / showFatal：结果浮层（.result-open 换岗 + 模态隔离）、隐藏、致命错误
+// - setStatus / setSeedLine：状态提示与 seed 溯源（结果卡底部 rb-seed）
 // 设计理由：渲染层零业务状态——main 传快照、本文件只画；DOM 依赖集中此处，
 //   核心物理（plinko.js）与规则（rules.js）保持无头直测
 // 异常处理：collectRefs 缺节点/goods 数不符/空结果渲染 → 中文 fail-fast；

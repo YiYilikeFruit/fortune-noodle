@@ -1,6 +1,6 @@
 # 幸运饭桶 · 弹珠机
 
-> **V0.1.5.0** · 版本号唯一来源：[`config/version.json`](config/version.json)
+> **V0.1.6.0** · 版本号唯一来源：[`config/version.json`](config/version.json)
 
 一台拟物弹珠机，帮你决定今天吃什么。
 
@@ -55,7 +55,8 @@
 - 🪵 **拟物化视觉**：木质机框 + 深绿毛毡钉板 + 金属钉/弹珠 + 金橙按钮 + 奶油结果卡，全部 CSS3 实现零依赖
 - 🐈 **两只德文卷毛猫**：纯白 + 奶牛 AI 生图透明底位图（assets/cats/）——机台顶看盘员 / 空战绩趴睡 / 滑槽发球员爪 / 结果卡下沿双猫探头（终局去重换岗）
 - 📱 **单屏自适应**：100dvh 单屏布局（480px 手机宽度居中），安全区与 ≥44px 点击区
-- 🔄 **可解释可复现**：随机源与种子明确，同 seed + 弹珠序号 + 投点 → 唯一轨迹与落格
+- 🔊 **合成音效与无障碍**：钉子/落格/按钮/拍板全 WebAudio 本地合成（可静音并记忆）；支持减弱动效、键盘操作、Esc 关闭浮层与模态焦点隔离
+- 🔄 **可解释可复现**：随机源与种子明确，同 seed + 弹珠序号 + 投点 → 唯一轨迹与落格（seed 溯源显示在结果卡）
 
 ## 快速开始
 
@@ -91,14 +92,15 @@ fortune-noodle/
 ├── js/
 │   ├── random.js           # 可复现随机源（mulberry32 + seed 派生）
 │   ├── candidates.js       # 8 品类加载 + id/name 契约校验（恰好 8 项）
-│   ├── rules.js            # 规则契约（balls + physics 9 参数，rules-v3）
-│   ├── plinko.js           # 弹珠物理核心（35 钉布局 + 确定性 simulateBall）
+│   ├── rules.js            # 规则契约（balls + physics 9 参数 + playback，rules-v4）
+│   ├── plinko.js           # 弹珠物理核心（35 钉布局 + 确定性 simulateBall/hits）
+│   ├── sfx.js              # 零资源合成音效（WebAudio，可静音持久化）
 │   ├── ui.js               # 渲染 / 滑槽拖拽 / 轨迹回放 / 战绩 / 结果浮层
 │   └── main.js             # 启动装配与对局状态机
 ├── config/
 │   ├── candidates.json     # 8 项品类（顺序即格序）
-│   ├── rules.json          # 3 颗弹珠 + 物理参数（rules-v3）
-│   └── version.json        # 版本号单一来源（V0.1.5.0）
+│   ├── rules.json          # 3 颗弹珠 + 物理参数 + 回放节奏（rules-v4）
+│   └── version.json        # 版本号单一来源（V0.1.6.0）
 ├── assets/cats/            # 猫咪透明底位图（cat-white / cat-cow / cat-sleep / paw-white / paw-cow）
 ├── .temp/                  # 无头验证资产（gitignore）
 ├── AGENTS.md               # 项目说明（AI 工作约定）

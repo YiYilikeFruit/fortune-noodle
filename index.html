@@ -11,7 +11,7 @@
   </head>
   <body>
     <div class="app" id="app">
-      <header class="topbar">
+      <header class="topbar" id="topbar">
         <h1 class="brand">
           <svg
             class="bowl-icon"
@@ -37,13 +37,48 @@
           </svg>
           <span>幸运饭桶 · 弹珠机</span>
         </h1>
-        <div class="balls-left" id="balls-left" aria-live="polite">
-          <span class="balls-text" id="balls-text"></span>
-          <span class="ball-dots" id="ball-dots" aria-hidden="true"></span>
+        <div class="top-right">
+          <button
+            type="button"
+            class="mute-btn"
+            id="btn-mute"
+            aria-label="声音：开"
+            aria-pressed="false"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="18"
+              height="18"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d="M4 9v6h4l5 4V5L8 9H4Z" fill="currentColor" />
+              <path
+                class="mute-wave"
+                d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              />
+              <path
+                class="mute-slash"
+                d="M5 5l14 14"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+              />
+            </svg>
+          </button>
+          <div class="balls-left" id="balls-left" aria-live="polite">
+            <span class="balls-text" id="balls-text"></span>
+            <span class="ball-dots" id="ball-dots" aria-hidden="true"></span>
+          </div>
         </div>
       </header>
 
-      <main class="main">
+      <main class="main" id="main">
         <section class="machine" id="machine" aria-label="弹珠机">
           <div class="frame-cats" aria-hidden="true">
             <img
@@ -104,7 +139,11 @@
         <section class="record" id="record" aria-label="战绩">
           <div class="record-hd">
             <span class="record-title" id="record-title">战绩</span>
-            <span class="record-status" id="record-status"></span>
+            <span
+              class="record-status"
+              id="record-status"
+              aria-live="polite"
+            ></span>
           </div>
           <div class="record-empty" id="record-empty">
             <img
@@ -121,7 +160,6 @@
           </div>
           <div class="record-rows" id="record-rows"></div>
           <p class="record-hint" id="record-hint"></p>
-          <p class="seed-line" id="seed-line"></p>
         </section>
 
         <div class="ops">
@@ -146,6 +184,7 @@
           <p class="rb-small" id="result-small"></p>
           <h2 class="rb-title" id="result-title"></h2>
           <p class="rb-list" id="result-list"></p>
+          <p class="rb-seed" id="result-seed"></p>
           <button type="button" class="rb-btn" id="btn-replay">再来一局</button>
           <div class="result-cats" aria-hidden="true">
             <img

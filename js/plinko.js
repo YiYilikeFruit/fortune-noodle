@@ -24,9 +24,9 @@ export const DROP_MAX = 0.94;
 // 弹珠初始位置（板内归一化坐标：y=0 板顶、y=1 板底）
 export const BALL_START_Y = 0.02;
 
-// 钉板布局（归一化坐标）：首行 y 与行距——UI 与物理同源
-export const PEG_TOP_Y = 0.09;
-export const PEG_ROW_GAP_Y = 0.11;
+// 钉板布局（归一化坐标）：首行 y 与行距——UI 与物理同源（PL007 铺满棋盘）
+export const PEG_TOP_Y = 0.1;
+export const PEG_ROW_GAP_Y = 0.125;
 
 // 物理缺省参数（config/rules.json physics 缺项时的回落基准）
 export const PHYSICS_DEFAULTS = Object.freeze({
@@ -82,8 +82,9 @@ export function binIndexAt(x) {
 // 输入：{ seed, index, dropX, physics }——
 //   seed 基础 seed；index 弹珠序号（0 起，派生独立随机流）；
 //   dropX 投点横坐标（夹紧）；physics 物理参数（缺省用默认）
-// 输出：{ binIndex, steps, path }——binIndex 落格格号，steps 积分步数，
-//   path 轨迹采样 [[x,y], ...]（首点为起点，每步追加一点）
+// 输出：{ binIndex, steps, path, hits }——binIndex 落格格号，steps 积分步数，
+//   path 轨迹采样 [[x,y], ...]（首点为起点，每步追加一点），
+//   hits 钉碰撞事件 [{ step, peg, row }]（确定性，供回放钉子闪光/音效）
 // 行为：semi-implicit Euler（先加速度后位移）；钉为圆-圆碰撞（推出
 //   穿透 + 法向反射 × restitution + 种子化横向 jitter）；左右墙反弹；
 //   y 到达 binTopY 判落格；maxSteps 用尽兜底按当前 x 判落格
@@ -112,6 +113,10 @@ export function simulateBall({
   let vy = 0;
 
   const path = [[x, y]];
+  // 钉碰撞事件（确定性）：同一步/紧邻同钉不重复记，供回放层做闪光与音效
+  const hits = [];
+  let lastHitPeg = -1;
+  let lastHitStep = -10;
   let steps = 0;
 
   while (steps < p.maxSteps) {
@@ -152,6 +157,12 @@ export function simulateBall({
         vy -= (1 + p.restitution) * vn * ny;
         // 种子化侧向扰动：让同投点也有自然分叉（确定性可复现）
         vx += (rng.next() * 2 - 1) * p.jitter;
+        // 记录碰撞事件（同钉紧邻步去重防连击音）
+        if (i !== lastHitPeg || steps - lastHitStep > 2) {
+          hits.push({ step: steps, peg: i, row: peg.row });
+          lastHitPeg = i;
+          lastHitStep = steps;
+        }
       }
     }
 
@@ -161,7 +172,7 @@ export function simulateBall({
     }
   }
 
-  return { binIndex: binIndexAt(x), steps, path };
+  return { binIndex: binIndexAt(x), steps, path, hits };
 }
 
 // ===== js/plinko.js 模块说明 =====
@@ -172,7 +183,7 @@ export function simulateBall({
 // - buildPegs()/PEGS：35 颗钉（7 行 2..8 颗三角交错）归一化坐标，UI 与物理同源
 // - clampDropX(x)：投点夹到 [0.06, 0.94]，非法回落 0.5
 // - binIndexAt(x)：floor(x×8) 夹 0..7；非有限数字抛中文错
-// - simulateBall({seed,index,dropX,physics})：确定性物理模拟 → {binIndex, steps, path}
+// - simulateBall({seed,index,dropX,physics})：确定性物理模拟 → {binIndex, steps, path, hits}
 //   · 积分：固定步长 dt=p.stepSeconds，semi-implicit Euler（先 v+=g*dt 再 x+=v*dt）
 //   · 碰撞：钉=圆-圆（推出穿透 + 法向反射 × restitution + rng jitter）；
 //     墙=夹回活动区 + 反向衰减；y≥binTopY 判落格；maxSteps 用尽兜底
@@ -182,4 +193,4 @@ export function simulateBall({
 //   物理与表现解耦。
 // 异常处理：空 seed / 非整数 index / 非有限落格 x → 中文 fail-fast；
 //   物理模拟内部不外抛（步数上限兜底保证有结果）
-// 关联配置：config/rules.json rules-v3 的 physics；js/rules.js 校验后传入
+// 关联配置：config/rules.json rules-v4 的 physics；js/rules.js 校验后传入
